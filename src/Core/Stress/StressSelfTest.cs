@@ -15,7 +15,7 @@ namespace WinCrashDoctor.Stress
         {
             Localizer.ReadOnlySettings = true; // no history, no marker
             Localizer.Current = AppLang.FR;
-            var parts = new HashSet<string>((only ?? "cpu,ram,disk,gpu,linpack,cpuopts,ramopts,monitor").Split(','), StringComparer.OrdinalIgnoreCase);
+            var parts = new HashSet<string>((only ?? "cpu,ram,disk,gpu,linpack,cpuopts,ramopts,monitor,sensors").Split(','), StringComparer.OrdinalIgnoreCase);
             var sb = new StringBuilder();
             sb.AppendLine("Dump Finder stress self-test " + DateTime.Now.ToString("s"));
             sb.AppendLine("SIMD: " + CpuWork.SimdLabel + " · Vector<double>.Count=" + System.Numerics.Vector<double>.Count + " · cores=" + StressPlanner.PhysicalCores + " · threads=" + Environment.ProcessorCount + " · 64-bit=" + Environment.Is64BitProcess);
@@ -25,6 +25,8 @@ namespace WinCrashDoctor.Stress
             Action<string, StressStage, Action, StressOutcome> check = (label, stage, arm, expected) => checkT(label, stage, arm, expected, false);
             checkT = (label, stage, arm, expected, cpuTemp) =>
             {
+                // Written before each check: if the process dies (CI), the report still names the check that was running.
+                try { System.IO.File.WriteAllText(outPath, sb + Environment.NewLine + "EN COURS : " + label + Environment.NewLine, new UTF8Encoding(false)); } catch { }
                 if (arm != null) arm();
                 var samples = new List<StressSample>();
                 var runner = new StressRunner();
@@ -111,6 +113,40 @@ namespace WinCrashDoctor.Stress
                 check("Puissance CPU + GPU", new StressStage { Kind = StressStageKind.Power, DurationSec = 8 }, null, StressOutcome.Passed);
             }
 
+            if (parts.Contains("sensors"))
+            {
+                // Threshold "sensors" seen on a real DDR5 + NVMe machine: never picked as a temperature.
+                string[] limits = { "Thermal Sensor Critical High Limit", "Thermal Sensor High Limit", "Thermal Sensor Low Limit",
+                                    "Temperature Sensor Resolution", "Warning Temperature", "Critical Temperature" };
+                string[] readings = { "DIMM #0", "Composite Temperature", "Temperature #1", "Core (Tctl/Tdie)", "GPU Memory Junction" };
+                bool okLimits = limits.All(n => SensorHub.IsLimit(new SensorValue { Name = n, Kind = SensorKind.Temperature }))
+                             && readings.All(n => !SensorHub.IsLimit(new SensorValue { Name = n, Kind = SensorKind.Temperature }));
+                if (!okLimits) failures++;
+                sb.AppendLine();
+                sb.AppendLine((okLimits ? "[OK]   " : "[FAIL] ") + "Seuils (Limit, Warning, Critical, Resolution) exclus, vraies températures gardées");
+
+                // Duplicate sensor names (GPU D3D engines): the CSV header must still have unique column names.
+                bool okCsv = false;
+                SensorCsv csv = SensorCsv.Start();
+                if (csv != null)
+                {
+                    var snap = new List<SensorValue>
+                    {
+                        new SensorValue { Id = "/gpu/0/load/1", Hardware = "GPU", Name = "D3D Video Decode", Kind = SensorKind.Load, Value = 1 },
+                        new SensorValue { Id = "/gpu/0/load/2", Hardware = "GPU", Name = "D3D Video Decode", Kind = SensorKind.Load, Value = 2 },
+                        new SensorValue { Id = "/gpu/0/load/3", Hardware = "GPU", Name = "D3D Video Decode", Kind = SensorKind.Load, Value = 3 }
+                    };
+                    csv.Write(snap, "test");
+                    csv.Dispose();
+                    string header = System.IO.File.ReadAllLines(csv.Path)[0];
+                    var cols = header.Split(new[] { "\",\"" }, StringSplitOptions.None);
+                    okCsv = cols.Length == 5 && cols.Distinct().Count() == cols.Length;
+                    try { System.IO.File.Delete(csv.Path); } catch { }
+                    sb.AppendLine("       en-tête : " + header);
+                }
+                if (!okCsv) failures++;
+                sb.AppendLine((okCsv ? "[OK]   " : "[FAIL] ") + "CSV : noms de colonnes uniques malgré des capteurs homonymes");
+            }
             if (parts.Contains("bench"))
             {
                 var bp = new Bench.Progress();

@@ -80,7 +80,13 @@ namespace WinCrashDoctor.Stress
         private volatile Computer _computer;
         private bool _computerFull;
         private Timer _timer;
-        private int _leases, _fullLeases, _updating;
+        private int _leases, _fullLeases;
+        /// <summary>
+        /// Serializes every LibreHardwareMonitor call of this process (open, refresh, close). Two Computer instances
+        /// touching the same drivers at once (a close on a worker thread while the next user opens a new one) crashed
+        /// the process with an access violation.
+        /// </summary>
+        private readonly object _lhm = new object();
         private NamedPipeServerStream _pipe;
         private volatile bool _helperLive;
         private volatile FullSensorState _full = FullSensorState.None;
@@ -160,6 +166,7 @@ namespace WinCrashDoctor.Stress
         private void OpenComputer(bool full)
         {
             CloseComputer();
+            lock (_lhm)
             try
             {
                 var c = new Computer
@@ -182,15 +189,14 @@ namespace WinCrashDoctor.Stress
 
         private void CloseComputer()
         {
-            Computer c = _computer;
-            _computer = null;
-            if (c == null) return;
-            // Closed once the refresh in progress (if any) is done: never while LibreHardwareMonitor is still reading.
-            ThreadPool.QueueUserWorkItem(_ =>
+            // Waits for a refresh in progress: never closed while LibreHardwareMonitor is still reading.
+            lock (_lhm)
             {
-                SpinWait.SpinUntil(() => Volatile.Read(ref _updating) == 0, 10000);
+                Computer c = _computer;
+                _computer = null;
+                if (c == null) return;
                 try { c.Close(); } catch (Exception ex) { Log.Warn(ex); }
-            });
+            }
         }
 
         private void StartFull()
@@ -207,18 +213,20 @@ namespace WinCrashDoctor.Stress
 
         private void Poll()
         {
-            if (Interlocked.Exchange(ref _updating, 1) == 1) return; // previous refresh still running (slow SMART read)
+            // Skipped while another refresh (slow SMART read), an open or a close is in progress.
+            if (!Monitor.TryEnter(_lhm)) return;
+            List<RawReading> batch = null;
             try
             {
                 Computer c = _computer;
                 if (c == null || _helperLive) return; // the elevated helper feeds the whole tree meanwhile
-                var batch = new List<RawReading>();
+                batch = new List<RawReading>();
                 foreach (IHardware hw in c.Hardware.ToList())
                     Collect(hw, batch);
-                Commit(batch, false);
             }
-            catch (Exception ex) { Log.Warn(ex); }
-            finally { Volatile.Write(ref _updating, 0); }
+            catch (Exception ex) { Log.Warn(ex); batch = null; }
+            finally { Monitor.Exit(_lhm); }
+            if (batch != null) { try { Commit(batch, false); } catch (Exception ex) { Log.Warn(ex); } }
         }
 
         internal struct RawReading
@@ -334,6 +342,20 @@ namespace WinCrashDoctor.Stress
         private static bool IsCpu(SensorValue v) { return v.HwType == "Cpu"; }
         private static bool IsGpu(SensorValue v) { return v.HwType != null && v.HwType.StartsWith("Gpu", StringComparison.Ordinal); }
 
+        /// <summary>
+        /// Configured thresholds that LibreHardwareMonitor lists as temperature sensors (DDR5 SPD "Thermal Sensor
+        /// Critical High Limit" = 85 °C, NVMe "Warning / Critical Temperature", "Temperature Sensor Resolution"…):
+        /// constant values, never a reading. Shown in the table, but never picked as a part's temperature.
+        /// </summary>
+        internal static bool IsLimit(SensorValue v)
+        {
+            string n = v.Name;
+            return Has(n, "Limit") || Has(n, "Threshold") || Has(n, "Resolution") || Has(n, "Warning") || Has(n, "Critical");
+        }
+
+        /// <summary>A real temperature reading (not a threshold, not a distance-to-TjMax).</summary>
+        private static bool IsReading(SensorValue v) { return v.Kind == SensorKind.Temperature && v.Value > 0 && !IsLimit(v) && !Has(v.Name, "Distance"); }
+
         /// <summary>Tctl/Tdie on AMD, CPU Package on Intel, otherwise the hottest CPU sensor (null without the driver).</summary>
         public SensorValue CpuTemp
         {
@@ -341,7 +363,7 @@ namespace WinCrashDoctor.Stress
             {
                 return Best(v => IsCpu(v) && v.Kind == SensorKind.Temperature && v.Value > 0 && (Has(v.Name, "Tctl") || Has(v.Name, "Tdie")))
                     ?? Best(v => IsCpu(v) && v.Kind == SensorKind.Temperature && v.Value > 0 && Has(v.Name, "Package"))
-                    ?? Best(v => IsCpu(v) && v.Kind == SensorKind.Temperature && v.Value > 0 && !Has(v.Name, "Distance"), v => v.Value);
+                    ?? Best(v => IsCpu(v) && IsReading(v), v => v.Value);
             }
         }
 
@@ -375,8 +397,8 @@ namespace WinCrashDoctor.Stress
             get { return Best(v => v.Kind == SensorKind.Voltage && (v.Name == "+12V" || v.Name == "12V" || v.Name == "+12 V") && v.Value > 8 && v.Value < 16); }
         }
 
-        public SensorValue HottestDrive { get { return Best(v => v.HwType == "Storage" && v.Kind == SensorKind.Temperature && v.Value > 0, v => v.Value); } }
-        public SensorValue HottestDimm { get { return Best(v => v.HwType == "Memory" && v.Kind == SensorKind.Temperature && v.Value > 0, v => v.Value); } }
+        public SensorValue HottestDrive { get { return Best(v => v.HwType == "Storage" && IsReading(v), v => v.Value); } }
+        public SensorValue HottestDimm { get { return Best(v => v.HwType == "Memory" && IsReading(v), v => v.Value); } }
 
         /// <summary>Key readings for the "last known status before the crash" (CPU, GPU, rails, drives, DIMMs).</summary>
         public List<string> KeyLines()
@@ -576,8 +598,15 @@ namespace WinCrashDoctor.Stress
                         if (snap.Count == 0) return;
                         _ids = snap.Select(s => s.Id).ToList();
                         var head = new StringBuilder("\"Time\",\"Stage\"");
+                        // LibreHardwareMonitor can give several sensors the same name (D3D engines of a GPU…): every column
+                        // name must still be unique, or spreadsheet and script readers reject the file.
+                        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                         foreach (SensorValue s in snap)
-                            head.Append(',').Append(Q(s.Hardware + " / " + s.Name + " [" + UnitOf(s) + "]"));
+                        {
+                            string name = s.Hardware + " / " + s.Name + " [" + UnitOf(s) + "]";
+                            for (int n = 2; !used.Add(name); n++) name = s.Hardware + " / " + s.Name + " #" + n + " [" + UnitOf(s) + "]";
+                            head.Append(',').Append(Q(name));
+                        }
                         _w.WriteLine(head.ToString());
                     }
                     var byId = snap.ToDictionary(s => s.Id, s => s);
