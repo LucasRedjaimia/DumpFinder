@@ -45,7 +45,7 @@ The app has built-in self-tests. Each one writes a report and returns the number
 | `DumpFinder.exe --detect-selftest out.txt` | detection rules (drivers, Windows versions, BIOS, NVMe), read-only |
 | `DumpFinder.exe --update-selftest out.txt` | version parsing, release link safety, one request to GitHub |
 | `DumpFinder.exe --optimize-selftest out.txt` | Optimise page; applies then undoes one harmless setting (Game Mode); Storage sizes, protection, Recycle Bin and undo in a temporary folder |
-| `DumpFinder.exe --stress-selftest out.txt [cpu,cpuopts,linpack,ram,ramopts,monitor,disk,gpu]` | each stress engine and option set, clean (must pass) and with an injected fault (must fail) |
+| `DumpFinder.exe --stress-selftest out.txt [cpu,cpuopts,linpack,ram,ramopts,monitor,sensors,disk,gpu,bench]` | each stress engine and option set, clean (must pass) and with an injected fault (must fail) |
 | `DumpFinder.exe --ui-selftest out.txt` | opens the window: text contrast of both themes (WCAG AA), a screen-reader name on every control, keyboard shortcuts |
 
 `dotnet run --project tools/I18nTool -- --check src src/Locales` checks the translations (missing keys, placeholders, plural forms).
