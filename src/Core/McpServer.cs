@@ -12,7 +12,7 @@ namespace WinCrashDoctor
     public static class McpServer
     {
         public const string ServerName = "dumpfinder";
-        public const string ServerVersion = "6.6.0";
+        public const string ServerVersion = "6.6.1";
 
         public static string GetExePath()
         {
