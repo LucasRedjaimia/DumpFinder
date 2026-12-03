@@ -58,7 +58,7 @@ namespace WinCrashDoctor
                     return 0;
                 }
                 if (args[0] == "--sensor-pipe" && args.Length >= 3)
-                    return WinCrashDoctor.Stress.CpuTempReader.ServePipe(args[1], args[2]);
+                    return WinCrashDoctor.Stress.SensorHub.ServePipe(args[1], args[2]);
                 if (args[0] == "--cpu-temp-probe" && args.Length >= 2)
                     return WinCrashDoctor.Stress.CpuTempReader.Probe(args[1]);
                 if (args[0] == "--optimize-selftest" && args.Length >= 2)
@@ -151,6 +151,22 @@ namespace WinCrashDoctor
                             await shot(-1, "v6_4b_materiel_conflits_bas.png");
                             sWin.SwitchHealthSubTab(2);
                             await shot(-1, "v6_5_materiel_stress.png");
+                            sWin.SelectStressPlanForCapture(WinCrashDoctor.Stress.StressPlanKind.CpuAllCore);
+                            await shot(-1, "v6_5h_stress_options_cpu.png");
+                            sWin.SelectStressPlanForCapture(WinCrashDoctor.Stress.StressPlanKind.CertSystem);
+                            await shot(-1, "v6_5i_stress_certificat.png");
+                            sWin.SelectStressPlanForCapture(WinCrashDoctor.Stress.StressPlanKind.GpuCompute);
+                            await shot(-1, "v6_5j_stress_gpu.png");
+                            sWin.SelectStressPlanForCapture(WinCrashDoctor.Stress.StressPlanKind.Quick);
+                            sWin.ShowStressViewForCapture(2);
+                            await System.Threading.Tasks.Task.Delay(4000);
+                            await shot(-1, "v6_5k_stress_monitoring.png");
+                            sWin.ShowStressViewForCapture(1);
+                            await shot(-1, "v6_5l_stress_benchmarks.png");
+                            sWin.ShowStressViewForCapture(3);
+                            await System.Threading.Tasks.Task.Delay(6000);
+                            await shot(-1, "v6_5m_stress_systeme.png");
+                            sWin.ShowStressViewForCapture(0);
                             if (Array.IndexOf(args, "--stress-demo") > 0)
                             {
                                 var demo = sWin.RunStressDemoForCapture();

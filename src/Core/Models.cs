@@ -96,6 +96,8 @@ namespace WinCrashDoctor
         public bool UpdateCheckDisabled { get; set; }
         /// <summary>Release version the user chose to skip ("6.1.0"); a newer one is announced again.</summary>
         public string SkippedUpdateVersion { get; set; }
+        /// <summary>Stability test: options of each test, custom schedule, safety settings (null = defaults).</summary>
+        public WinCrashDoctor.Stress.StressSettings Stress { get; set; }
     }
 
     public class CrashEventItem

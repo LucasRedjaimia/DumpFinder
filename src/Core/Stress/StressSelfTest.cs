@@ -15,7 +15,7 @@ namespace WinCrashDoctor.Stress
         {
             Localizer.ReadOnlySettings = true; // no history, no marker
             Localizer.Current = AppLang.FR;
-            var parts = new HashSet<string>((only ?? "cpu,ram,disk,gpu").Split(','), StringComparer.OrdinalIgnoreCase);
+            var parts = new HashSet<string>((only ?? "cpu,ram,disk,gpu,linpack,cpuopts,ramopts,monitor").Split(','), StringComparer.OrdinalIgnoreCase);
             var sb = new StringBuilder();
             sb.AppendLine("Dump Finder stress self-test " + DateTime.Now.ToString("s"));
             sb.AppendLine("SIMD: " + CpuWork.SimdLabel + " · Vector<double>.Count=" + System.Numerics.Vector<double>.Count + " · cores=" + StressPlanner.PhysicalCores + " · threads=" + Environment.ProcessorCount + " · 64-bit=" + Environment.Is64BitProcess);
@@ -28,7 +28,7 @@ namespace WinCrashDoctor.Stress
                 if (arm != null) arm();
                 var samples = new List<StressSample>();
                 var runner = new StressRunner();
-                var rec = runner.RunAsync(new StressPlan { Kind = StressPlanKind.Quick, Stages = new List<StressStage> { stage } }, s => { lock (samples) samples.Add(s); }, cpuTemp)
+                var rec = runner.RunAsync(new StressPlan { Kind = StressPlanKind.Quick, Stages = new List<StressStage> { stage } }, s => { lock (samples) samples.Add(s); }, cpuTemp, new StressSettings { RecordCsv = false, Sound = false })
                                 .GetAwaiter().GetResult();
                 StressStageResult r = rec.Stages[0];
                 bool ok = r.Outcome == expected;
@@ -57,6 +57,35 @@ namespace WinCrashDoctor.Stress
                 sb.AppendLine((hotWatch.Elapsed.TotalSeconds < 30 ? "[OK]   " : "[FAIL] ") + "coupure thermique avant la fin de l'étape (" + (int)hotWatch.Elapsed.TotalSeconds + " s)");
                 if (hotWatch.Elapsed.TotalSeconds >= 30) failures++;
             }
+            if (parts.Contains("cpuopts"))
+            {
+                check("CPU grand jeu de données + Extrême + charge variable", new StressStage { Kind = StressStageKind.CpuAllCore, DurationSec = 8, Opt = new StressOptions { CpuDataSet = CpuDataSet.Large, CpuMode = CpuMode.Extreme, CpuLoad = CpuLoadType.Variable } }, null, StressOutcome.Passed);
+                check("CPU moyen + threads fixes + faute (compte les erreurs)", new StressStage { Kind = StressStageKind.CpuAllCore, DurationSec = 6, Opt = new StressOptions { CpuDataSet = CpuDataSet.Medium, CpuThreadMode = CpuThreadMode.Fixed, CpuThreads = 3 } }, () => StressFaults.Cpu = 1, StressOutcome.Failed);
+                check("CPU cœur par cœur, 2 threads/cœur, SIMD (2 s/cœur)", new StressStage { Kind = StressStageKind.CpuPerCore, PerCoreSec = 2, DurationSec = 2 * StressPlanner.PhysicalCores, Opt = new StressOptions { ThreadsPerCore = 2, CoreInstr = CpuInstr.Simd } }, null, StressOutcome.Passed);
+                check("CPU cœur par cœur + faute", new StressStage { Kind = StressStageKind.CpuPerCore, PerCoreSec = 2, DurationSec = 2 * StressPlanner.PhysicalCores }, () => StressFaults.Cpu = 1, StressOutcome.Failed);
+            }
+            if (parts.Contains("linpack"))
+            {
+                LinpackStress.MaxN = 512;
+                check("Linpack (512 × 512)", new StressStage { Kind = StressStageKind.Linpack, DurationSec = 8 }, null, StressOutcome.Passed);
+                check("Linpack + valeur corrompue (Freivalds)", new StressStage { Kind = StressStageKind.Linpack, DurationSec = 8 }, () => StressFaults.Cpu = 1, StressOutcome.Failed);
+                LinpackStress.MaxN = 16384;
+            }
+            if (parts.Contains("ramopts"))
+            {
+                RamStress.MaxTestBytes = 1L << 30;
+                foreach (RamPreset p in new[] { RamPreset.Extreme, RamPreset.Walking, RamPreset.Spike, RamPreset.Heat })
+                {
+                    check("RAM préréglage " + p, new StressStage { Kind = StressStageKind.Ram, DurationSec = 8, Opt = new StressOptions { RamPreset = p } }, null, StressOutcome.Passed);
+                    check("RAM préréglage " + p + " + bit inversé", new StressStage { Kind = StressStageKind.Ram, DurationSec = 8, Opt = new StressOptions { RamPreset = p } }, () => StressFaults.Ram = 1, StressOutcome.Failed);
+                }
+                check("RAM bit fade (10 s de repos)", new StressStage { Kind = StressStageKind.Ram, DurationSec = 16, Opt = new StressOptions { RamPreset = RamPreset.BitFade, BitFadeMinutes = 1 } }, null, StressOutcome.Passed);
+                check("RAM bit fade + bit perdu", new StressStage { Kind = StressStageKind.Ram, DurationSec = 16, Opt = new StressOptions { RamPreset = RamPreset.BitFade, BitFadeMinutes = 1 } }, () => StressFaults.Ram = 1, StressOutcome.Failed);
+                check("CPU + RAM ensemble", new StressStage { Kind = StressStageKind.CpuRam, DurationSec = 8 }, null, StressOutcome.Passed);
+                check("CPU + RAM + faute CPU", new StressStage { Kind = StressStageKind.CpuRam, DurationSec = 8 }, () => StressFaults.Cpu = 1, StressOutcome.Failed);
+            }
+            if (parts.Contains("monitor"))
+                check("Surveillance seule", new StressStage { Kind = StressStageKind.Monitor, DurationSec = 5 }, null, StressOutcome.Passed);
             if (parts.Contains("cputemp"))
                 checkT("CPU tous cœurs + température (autorisation Windows)", new StressStage { Kind = StressStageKind.CpuAllCore, DurationSec = 12 }, null, StressOutcome.Passed, true);
             if (parts.Contains("ram"))
@@ -77,6 +106,24 @@ namespace WinCrashDoctor.Stress
                 check("VRAM", new StressStage { Kind = StressStageKind.Vram, DurationSec = 8 }, null, StressOutcome.Passed);
                 check("VRAM + erreur injectée", new StressStage { Kind = StressStageKind.Vram, DurationSec = 8 }, () => StressFaults.Vram = 1, StressOutcome.Failed);
                 check("Pics CPU + GPU", new StressStage { Kind = StressStageKind.Transient, DurationSec = 8 }, null, StressOutcome.Passed);
+                check("GPU charge alternée 100 % ↔ 20 % / 300 ms", new StressStage { Kind = StressStageKind.GpuCompute, DurationSec = 6, Opt = new StressOptions { GpuMode = GpuLoadMode.Switch, GpuIntensity1 = 100, GpuIntensity2 = 20, GpuSwitchMs = 300 } }, null, StressOutcome.Passed);
+                check("GPU charge variable + valeur corrompue", new StressStage { Kind = StressStageKind.GpuCompute, DurationSec = 6, Opt = new StressOptions { GpuMode = GpuLoadMode.Variable, GpuIntensity1 = 20, GpuIntensity2 = 100, GpuStepSec = 2 } }, () => StressFaults.Gpu = 1, StressOutcome.Failed);
+                check("Puissance CPU + GPU", new StressStage { Kind = StressStageKind.Power, DurationSec = 8 }, null, StressOutcome.Passed);
+            }
+
+            if (parts.Contains("bench"))
+            {
+                var bp = new Bench.Progress();
+                foreach (BenchKind k in new[] { BenchKind.CpuSingle, BenchKind.CpuMulti, BenchKind.Memory, BenchKind.Latency, BenchKind.Storage })
+                {
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    List<BenchResult> res = Bench.Run(k, bp, null);
+                    bool ok = res.Count > 0 && res.All(r => r.Value > 0 && !double.IsNaN(r.Value) && !double.IsInfinity(r.Value));
+                    if (!ok) failures++;
+                    sb.AppendLine();
+                    sb.AppendLine((ok ? "[OK]   " : "[FAIL] ") + "Benchmark " + k + " en " + (int)sw.Elapsed.TotalSeconds + " s");
+                    foreach (BenchResult r in res) sb.AppendLine("       " + r.Id + " = " + r.Value.ToString("0.##") + " " + r.Unit);
+                }
             }
 
             sb.AppendLine();

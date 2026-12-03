@@ -82,45 +82,6 @@ namespace WinCrashDoctor.Stress
             }
         }
 
-        // ==================== Elevated helper (--sensor-pipe) ====================
-        public const string PipePrefix = "DumpFinder.Sensors.";
-
-        /// <summary>
-        /// Runs elevated: reads the CPU sensors and writes "temp;power" once per second into the parent's pipe,
-        /// until the parent exits or closes the pipe. Only connects to a pipe name this app generates.
-        /// </summary>
-        public static int ServePipe(string pipeName, string parentPid)
-        {
-            int pid;
-            if (pipeName == null || !System.Text.RegularExpressions.Regex.IsMatch(pipeName, "^" + System.Text.RegularExpressions.Regex.Escape(PipePrefix) + "[0-9a-f]{32}$")
-                || !int.TryParse(parentPid, out pid))
-                return 2;
-            try
-            {
-                System.Diagnostics.Process parent = System.Diagnostics.Process.GetProcessById(pid);
-                using (var client = new System.IO.Pipes.NamedPipeClientStream(".", pipeName, System.IO.Pipes.PipeDirection.Out))
-                {
-                    client.Connect(15000);
-                    using (var w = new System.IO.StreamWriter(client) { AutoFlush = true })
-                    using (CpuTempReader r = TryOpen())
-                    {
-                        if (r == null) { w.WriteLine("ERR"); return 1; }
-                        var until = DateTime.Now.AddHours(14); // never outlives the longest test
-                        while (!parent.HasExited && DateTime.Now < until)
-                        {
-                            double t, p;
-                            r.Read(out t, out p);
-                            w.WriteLine(t.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + ";" + p.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
-                            System.Threading.Thread.Sleep(1000);
-                        }
-                    }
-                }
-            }
-            catch (System.IO.IOException) { } // pipe closed by the app: normal end
-            catch (Exception ex) { Log.Warn(ex); return 1; }
-            return 0;
-        }
-
         /// <summary>--cpu-temp-probe &lt;out&gt;: lists every CPU sensor LibreHardwareMonitor sees (diagnostics).</summary>
         public static int Probe(string outPath)
         {

@@ -101,6 +101,10 @@ namespace WinCrashDoctor.Stress
                 case StressStageKind.Vram: return GpuAdvice;
                 case StressStageKind.Transient: return PsuAdvice;
                 case StressStageKind.Ram: return RamAdvice;
+                case StressStageKind.Linpack: return CpuAdvice + " " + RamAdvice;
+                case StressStageKind.CpuRam: return RamAdvice + " " + CpuAdvice;
+                case StressStageKind.Power: return PsuAdvice + " " + GpuAdvice;
+                case StressStageKind.Monitor: return Localizer.Ref("stress_advice.monitor_advice");
                 default: return DiskAdvice;
             }
         }
@@ -126,6 +130,38 @@ namespace WinCrashDoctor.Stress
                 CpuAdvice);
         }
 
+        /// <summary>All-core CPU errors counted until the end of the stage, with the cores they came from.</summary>
+        public static StressStageResult CpuFailedCounted(StageContext ctx, int cpu, string work, int count, List<string> byCore)
+        {
+            StressStageResult r = CpuFailed(ctx, cpu, work);
+            r.ErrorCount = count;
+            if (count > 1 || (byCore != null && byCore.Count > 0))
+                r.Summary += " " + Localizer.Ref("stress_advice.cpu_error_count", count) + (byCore != null && byCore.Count > 0 ? " " + string.Join(", ", byCore.Take(12)) + "." : "");
+            return r;
+        }
+
+        public static StressStageResult LinpackFailed(StageContext ctx, string detail)
+        {
+            return R(ctx, StressOutcome.Failed, detail, CpuAdvice + " " + RamAdvice);
+        }
+
+        /// <summary>
+        /// Power and load-spike stages: a 12 V rail the motherboard reports below the ATX limit (11.40 V) is worth a
+        /// warning (board sensors are approximate, so it never fails the stage on its own).
+        /// </summary>
+        public static void CheckRail(StageContext ctx, StressStageResult r, double min12)
+        {
+            if (double.IsNaN(min12) || min12 >= 11.4) return;
+            StressStageKind k = ctx.Stage.Kind;
+            if (k != StressStageKind.Power && k != StressStageKind.Transient) return;
+            r.Summary = ((r.Summary ?? "") + " " + Localizer.Ref("stress_advice.rail_12v_low", min12.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture))).Trim();
+            if (r.Outcome == StressOutcome.Passed)
+            {
+                r.Outcome = StressOutcome.Warning;
+                r.Advice = PsuAdvice;
+            }
+        }
+
         public static StressStageResult CoresFailed(StageContext ctx, List<int> bad, int total)
         {
             return R(ctx, StressOutcome.Failed,
@@ -144,14 +180,14 @@ namespace WinCrashDoctor.Stress
         {
             return R(ctx, StressOutcome.Failed,
                 Localizer.Ref("stress_advice.the_graphics_card_returned_a_different") + " (" + detail + ").",
-                ctx.Stage.Kind == StressStageKind.Transient ? GpuAdvice + " " + PsuAdvice : GpuAdvice);
+                (ctx.Stage.Kind == StressStageKind.Transient || ctx.Stage.Kind == StressStageKind.Power) ? GpuAdvice + " " + PsuAdvice : GpuAdvice);
         }
 
         public static StressStageResult GpuDriverReset(StageContext ctx, string detail)
         {
             return R(ctx, StressOutcome.Failed,
                 Localizer.Ref("stress_advice.the_graphics_driver_dropped_out_during") + " (" + detail + ").",
-                ctx.Stage.Kind == StressStageKind.Transient ? DriverResetAdvice + " " + PsuAdvice : DriverResetAdvice, "tdr");
+                (ctx.Stage.Kind == StressStageKind.Transient || ctx.Stage.Kind == StressStageKind.Power) ? DriverResetAdvice + " " + PsuAdvice : DriverResetAdvice, "tdr");
         }
 
         public static StressStageResult VramFailed(StageContext ctx, double offsetBytes, int bits, long errors)
@@ -203,6 +239,7 @@ namespace WinCrashDoctor.Stress
             bool cpu = ctx.Overheat == OverheatPart.Cpu;
             string note = Localizer.Ref(cpu ? "stress_advice.stopped_cpu_overheat" : "stress_advice.stopped_gpu_overheat",
                                         Math.Round(ctx.OverheatTempC), StressRunner.OverheatSustainSec);
+            if (!string.IsNullOrEmpty(ctx.OverheatSensor)) note += " (" + ctx.OverheatSensor + ")";
             string advice = Localizer.Ref(cpu ? "stress_advice.cpu_cooling_advice" : "stress_advice.gpu_cooling_advice");
             if (r != null && r.Outcome == StressOutcome.Failed)
             {
@@ -238,7 +275,7 @@ namespace WinCrashDoctor.Stress
             // Disk events about another disk (or an unidentified one for disk 7/11/153) are WarningOnly too.
             var disk = events.Where(e => e.Kind == LiveEventKind.Disk && !e.WarningOnly).ToList();
             StressStageKind k = ctx.Stage.Kind;
-            bool gpuStage = k == StressStageKind.GpuCompute || k == StressStageKind.Vram || k == StressStageKind.Transient;
+            bool gpuStage = StressStage.IsGpu(k) || k == StressStageKind.Monitor;
             bool pcieStage = gpuStage || k == StressStageKind.Disk;
 
             if (gpu.Count > 0 && gpuStage)
@@ -283,7 +320,7 @@ namespace WinCrashDoctor.Stress
             return R(k, StressOutcome.Interrupted,
                 Localizer.Ref("stress_advice.the_pc_crashed_or_rebooted_during"),
                 AdviceFor(k) + " " + Localizer.Ref("stress_advice.the_matching_blue_screen_is_probably"),
-                k == StressStageKind.GpuCompute || k == StressStageKind.Vram || k == StressStageKind.Transient ? new[] { "tdr" } : new string[0]);
+                StressStage.IsGpu(k) ? new[] { "tdr" } : new string[0]);
         }
 
         public static StressStageResult Abandoned(StressStageKind k)
@@ -292,15 +329,19 @@ namespace WinCrashDoctor.Stress
                 Localizer.Ref("stress_advice.test_interrupted_before_the_end_pc"), null);
         }
 
-        public static StressStageResult NotRun(StressStageKind k)
+        public static StressStageResult NotRun(StressStageKind k, string variant = null)
         {
-            return R(k, StressOutcome.Skipped, Localizer.Ref("stress_advice.not_run_test_stopped"), null);
+            StressStageResult r = R(k, StressOutcome.Skipped, Localizer.Ref("stress_advice.not_run_test_stopped"), null);
+            r.Variant = variant;
+            return r;
         }
 
-        public static StressStageResult SkippedAfterDriverReset(StressStageKind k)
+        public static StressStageResult SkippedAfterDriverReset(StressStageKind k, string variant = null)
         {
-            return R(k, StressOutcome.Skipped,
+            StressStageResult r = R(k, StressOutcome.Skipped,
                 Localizer.Ref("stress_advice.skipped_the_graphics_driver_already_drop"), null);
+            r.Variant = variant;
+            return r;
         }
     }
 }

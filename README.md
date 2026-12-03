@@ -12,7 +12,11 @@ Dump Finder helps you understand why a Windows PC crashes (blue screens, GPU tim
 
 - **Crashes**: reads the Windows event logs and crash dumps (minidumps), identifies the driver or component involved and explains its common causes.
 - **Hardware**: BIOS, memory (EXPO/XMP), GPU, SSDs (SMART), risky drivers, Windows version, and the **GPU curve** (NVIDIA, with MSI Afterburner): the voltage/frequency curve of each saved profile and the one applied right now (read through Afterburner's documented control shared memory), over the stock curve, with a safer suggested version, tips (a point above the plateau, points pushed harder than the target, memory offset) and the values to set by hand. Read-only: Dump Finder never writes the curve.
-- **Stress test**: CPU (core by core), memory, GPU (OpenCL) and disk, with verified results and CPU temperature.
+- **Stability test**: every test checks its own results.
+  - **Tests**: CPU all cores (small / medium / large data set, Normal or Extreme, steady or variable load, integer / SIMD, auto or fixed threads, errors counted per core), CPU core by core (all cores, P-cores or E-cores, 1 or 2 threads per core), Linpack-like matrices (verified by a Freivalds check and run-to-run checksums), memory with presets (standard, extreme, walking bits, bit fade, spikes, heat), CPU + RAM together, GPU compute with a steady, variable or switching load (down to 200 ms), VRAM, Power (CPU + GPU at full load), CPU + GPU load spikes, storage on any drive, and "monitoring only" to record a game session. Quick and thorough suites, Bronze to Platinum **stability certificates** (CPU, memory, GPU, system, system without GPU, 1 h to 12 h) and custom schedules. Safety: thermal cutoffs (CPU, GPU, GPU hot spot, memory junction), stop on error or on a WHEA error, sound alerts. HTML report / certificate export.
+  - **Monitoring**: every sensor LibreHardwareMonitor reads (CPU, GPU, motherboard Super I/O, memory, drives, power supply) with min / max / average, filters and a graph; recorded to CSV during a run. The last readings are saved every few seconds, so after a crash the result shows the "last known status".
+  - **Benchmarks**: CPU single / multi thread, memory bandwidth, cache and RAM latency, storage, compared with previous runs.
+  - **System**: CPU (topology, caches, instruction sets, microcode), memory modules, board / BIOS / Secure Boot, graphics, drives, Windows.
 - **Fixes**: well-known Windows settings that stabilise a PC (TDR, MPO, NVMe SSD HMB…), all reversible.
 - **Optimise**: official Windows settings, preinstalled apps, startup programs, temporary file cleanup, and **Storage**: the largest programs (with their own uninstaller), folders (drill-down of the user folder or a whole drive) and files, each with Show in Explorer and Move to Recycle Bin (undoable from Tools › History). Windows, programs, the profile's standard folders, AppData's Microsoft parts and keys only get Show in Explorer.
 - **AI assistant** (optional, with your own API key) and an MCP server.
@@ -41,7 +45,7 @@ The app has built-in self-tests. Each one writes a report and returns the number
 | `DumpFinder.exe --detect-selftest out.txt` | detection rules (drivers, Windows versions, BIOS, NVMe), read-only |
 | `DumpFinder.exe --update-selftest out.txt` | version parsing, release link safety, one request to GitHub |
 | `DumpFinder.exe --optimize-selftest out.txt` | Optimise page; applies then undoes one harmless setting (Game Mode); Storage sizes, protection, Recycle Bin and undo in a temporary folder |
-| `DumpFinder.exe --stress-selftest out.txt [cpu,ram,disk,gpu]` | each stress engine, clean (must pass) and with an injected fault (must fail) |
+| `DumpFinder.exe --stress-selftest out.txt [cpu,cpuopts,linpack,ram,ramopts,monitor,disk,gpu]` | each stress engine and option set, clean (must pass) and with an injected fault (must fail) |
 | `DumpFinder.exe --ui-selftest out.txt` | opens the window: text contrast of both themes (WCAG AA), a screen-reader name on every control, keyboard shortcuts |
 
 `dotnet run --project tools/I18nTool -- --check src src/Locales` checks the translations (missing keys, placeholders, plural forms).
