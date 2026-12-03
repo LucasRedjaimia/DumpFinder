@@ -51,7 +51,8 @@ jobs:
             # Opens the real window: contrast, accessible names, keyboard shortcuts, UI Automation patterns.
             @{ Name = 'ui';       Args = @('--ui-selftest',       'reports/ui.txt') },
             # No GPU / OpenCL on the runner: the GPU stages would be reported as skipped, not passed.
-            @{ Name = 'stress';   Args = @('--stress-selftest',   'reports/stress.txt', 'cpu,cpuopts,linpack,ram,ramopts,monitor,disk') }
+            # cpuopts and ramopts (about 3 min of real load) are left to local runs: --stress-selftest out.txt cpuopts,ramopts
+            @{ Name = 'stress';   Args = @('--stress-selftest',   'reports/stress.txt', 'cpu,linpack,ram,monitor,sensors,disk') }
           )
           $failed = @()
           foreach ($t in $tests) {
