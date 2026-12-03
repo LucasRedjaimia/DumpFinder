@@ -1639,5 +1639,19 @@
   "sysinfo.warning": "uyarı",
   "sysinfo.windows": "Windows",
   "sysinfo.yes": "Evet",
-  "stress_text.kb": "KB"
+  "stress_text.kb": "KB",
+  "stress.cat_cpu": "İşlemci",
+  "stress.cat_memory": "Bellek",
+  "stress.cat_gpu": "Ekran kartı",
+  "stress.cat_other": "Depolama ve izleme",
+  "stress.tile_custom": "{0} test",
+  "stress.side_settings": "Ayarlar",
+  "stress.side_live": "Canlı",
+  "stress.view_chart": "Grafik",
+  "stress.view_results": "Sonuçlar",
+  "stress.g_cpu_power": "CPU gücü",
+  "stress.g_cpu_load": "CPU yükü",
+  "stress.g_gpu_load": "GPU yükü",
+  "stress.g_need_full": "Tüm sensörler gerekir (PawnIO)",
+  "stress.chart_waiting": "Grafik test sırasında dolar."
 }

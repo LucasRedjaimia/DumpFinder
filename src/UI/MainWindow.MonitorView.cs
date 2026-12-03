@@ -47,7 +47,7 @@ namespace WinCrashDoctor
         private ComboBox _cbMonitorFilter;
         private TextBlock _lblMonitorFilter, _lblMonitorState, _lblMonitorChartHint;
         private Button _btnMonitorFull, _btnMonitorReset, _btnMonitorFolder;
-        private Canvas _monitorCanvas;
+        private AreaChart _monitorChart;
         private WrapPanel _monitorLegend;
         private int _monitorPending;
         private const int MonitorHistory = 300;
@@ -56,6 +56,7 @@ namespace WinCrashDoctor
         private FrameworkElement BuildMonitorView()
         {
             var root = new Grid();
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(3, GridUnitType.Star) });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(2, GridUnitType.Star), MinHeight = 150 });
@@ -94,11 +95,17 @@ namespace WinCrashDoctor
             bar.Child = tb;
             root.Children.Add(bar);
 
+            // The same live gauges as the Tests view
+            var gaugeRow = BuildGaugeRow(out _monitorGauges);
+            gaugeRow.Margin = new Thickness(0, 0, 0, 12);
+            Grid.SetRow(gaugeRow, 1);
+            root.Children.Add(gaugeRow);
+
             // Table
             Border tableCard = StressCard(new Thickness(0, 0, 0, 12), new Thickness(2));
             _monitorGrid = BuildSensorGrid();
             tableCard.Child = _monitorGrid;
-            Grid.SetRow(tableCard, 1);
+            Grid.SetRow(tableCard, 2);
             root.Children.Add(tableCard);
 
             // Graph of the ticked sensors
@@ -112,12 +119,12 @@ namespace WinCrashDoctor
             _lblMonitorChartHint = ResFg(new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap }, "TextMuted");
             legendHost.Children.Add(_lblMonitorChartHint);
             cg.Children.Add(legendHost);
-            _monitorCanvas = ResBg(new Canvas { ClipToBounds = true }, "ChartBg");
-            _monitorCanvas.SizeChanged += (s, e) => RedrawMonitorChart();
-            Grid.SetRow(_monitorCanvas, 1);
-            cg.Children.Add(_monitorCanvas);
+            _monitorChart = new AreaChart { Capacity = MonitorHistory, Margin = new Thickness(0, 6, 0, 0) };
+            _monitorChart.SetResourceReference(AreaChart.GridBrushProperty, "ChartGrid");
+            Grid.SetRow(_monitorChart, 1);
+            cg.Children.Add(_monitorChart);
             chart.Child = cg;
-            Grid.SetRow(chart, 2);
+            Grid.SetRow(chart, 3);
             root.Children.Add(chart);
 
             ICollectionView view = CollectionViewSource.GetDefaultView(_monitorRows);
@@ -348,54 +355,36 @@ namespace WinCrashDoctor
 
         private void RedrawMonitorChart()
         {
-            if (_monitorCanvas == null) return;
-            _monitorCanvas.Children.Clear();
+            if (_monitorChart == null) return;
+            _monitorChart.Series.Clear();
             _monitorLegend.Children.Clear();
             List<SensorRow> plotted = _monitorRows.Where(r => r.Plot).Take(4).ToList();
             _lblMonitorChartHint.Text = plotted.Count == 0 ? Localizer.S("monitor.chart_hint") : (_monitorRows.Count(r => r.Plot) > 4 ? Localizer.S("monitor.chart_max4") : "");
             _lblMonitorChartHint.Visibility = string.IsNullOrEmpty(_lblMonitorChartHint.Text) ? Visibility.Collapsed : Visibility.Visible;
-            double w = _monitorCanvas.ActualWidth, h = _monitorCanvas.ActualHeight;
-            if (w < 40 || h < 40) return;
-            Brush grid = GetBrush("ChartGrid");
-            for (int gl = 1; gl <= 3; gl++)
-                _monitorCanvas.Children.Add(new Line { X1 = 0, Y1 = h * gl / 4.0, X2 = w, Y2 = h * gl / 4.0, Stroke = grid, StrokeThickness = 1 });
 
             for (int i = 0; i < plotted.Count; i++)
             {
                 SensorRow r = plotted[i];
                 string brush = MonitorSeriesBrushes[i];
                 List<double> vals;
-                if (!_monitorHistory.TryGetValue(r.Id, out vals) || vals.Count < 2) continue;
-                // Each series on its own scale (min..max of its window), so different units share the chart.
-                var valid = vals.Where(v => !double.IsNaN(v)).ToList();
-                if (valid.Count < 2) continue;
-                double lo = valid.Min(), hi = valid.Max();
-                if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
-                double pad = (hi - lo) * 0.1;
-                lo -= pad; hi += pad;
-                var line = new Polyline { Stroke = GetBrush(brush), StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round };
-                int n = vals.Count;
-                for (int k = 0; k < n; k++)
-                {
-                    double v = vals[k];
-                    if (double.IsNaN(v)) continue;
-                    double x = (MonitorHistory - n + k) * w / (MonitorHistory - 1);
-                    double y = h - (v - lo) / (hi - lo) * h;
-                    line.Points.Add(new Point(x, y));
-                }
-                _monitorCanvas.Children.Add(line);
+                if (!_monitorHistory.TryGetValue(r.Id, out vals)) continue;
+                // Each series on its own scale, so different units share the chart.
+                _monitorChart.Series.Add(new ChartSeries { Values = vals.ToList(), Brush = GetBrush(brush), Area = plotted.Count <= 2 });
 
                 SensorValue last;
                 _monitorLast.TryGetValue(r.Id, out last);
-                var item = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 14, 2) };
-                item.Children.Add(new Rectangle { Width = 10, Height = 10, Fill = GetBrush(brush), RadiusX = 2, RadiusY = 2, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center });
-                item.Children.Add(ResFg(new TextBlock
-                {
-                    Text = r.Hardware + " · " + r.Name + " " + r.Value + (last != null ? "  (" + last.Format(lo + pad) + " – " + last.Format(hi - pad) + ")" : ""),
-                    FontSize = 12
-                }, "TextSecondary"));
-                _monitorLegend.Children.Add(item);
+                var chip = ResBg(new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 3, 10, 3), Margin = new Thickness(0, 0, 6, 4) }, "BgSubtle");
+                var item = new StackPanel { Orientation = Orientation.Horizontal };
+                item.Children.Add(new Ellipse { Width = 9, Height = 9, Fill = GetBrush(brush), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+                item.Children.Add(ResFg(new TextBlock { Text = r.Name + "  ", FontSize = 12 }, "TextSecondary"));
+                item.Children.Add(ResFg(new TextBlock { Text = r.Value, FontSize = 12, FontWeight = FontWeights.SemiBold, FontFamily = Ds.MonoFont }, "TextPrimary"));
+                if (last != null)
+                    item.Children.Add(ResFg(new TextBlock { Text = "   " + last.Format(last.Min) + " – " + last.Format(last.Max), FontSize = 11, FontFamily = Ds.MonoFont, VerticalAlignment = VerticalAlignment.Center }, "TextMuted"));
+                chip.Child = item;
+                chip.ToolTip = r.Hardware + " · " + r.Name;
+                _monitorLegend.Children.Add(chip);
             }
+            _monitorChart.Refresh();
         }
     }
 }

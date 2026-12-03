@@ -1639,5 +1639,19 @@
   "sysinfo.warning": "попередження",
   "sysinfo.windows": "Windows",
   "sysinfo.yes": "Так",
-  "stress_text.kb": "КБ"
+  "stress_text.kb": "КБ",
+  "stress.cat_cpu": "Процесор",
+  "stress.cat_memory": "Пам'ять",
+  "stress.cat_gpu": "Відеокарта",
+  "stress.cat_other": "Накопичувачі та моніторинг",
+  "stress.tile_custom": "Тестів: {0}",
+  "stress.side_settings": "Налаштування",
+  "stress.side_live": "Наживо",
+  "stress.view_chart": "Графік",
+  "stress.view_results": "Результати",
+  "stress.g_cpu_power": "Потужність CPU",
+  "stress.g_cpu_load": "Навантаження CPU",
+  "stress.g_gpu_load": "Навантаження GPU",
+  "stress.g_need_full": "Потрібні всі датчики (PawnIO)",
+  "stress.chart_waiting": "Графік заповнюється під час тесту."
 }

@@ -1639,5 +1639,19 @@
   "sysinfo.warning": "предупреждение",
   "sysinfo.windows": "Windows",
   "sysinfo.yes": "Да",
-  "stress_text.kb": "КБ"
+  "stress_text.kb": "КБ",
+  "stress.cat_cpu": "Процессор",
+  "stress.cat_memory": "Память",
+  "stress.cat_gpu": "Видеокарта",
+  "stress.cat_other": "Накопители и мониторинг",
+  "stress.tile_custom": "Тестов: {0}",
+  "stress.side_settings": "Настройки",
+  "stress.side_live": "В реальном времени",
+  "stress.view_chart": "График",
+  "stress.view_results": "Результаты",
+  "stress.g_cpu_power": "Мощность CPU",
+  "stress.g_cpu_load": "Загрузка CPU",
+  "stress.g_gpu_load": "Загрузка GPU",
+  "stress.g_need_full": "Нужны все датчики (PawnIO)",
+  "stress.chart_waiting": "График заполняется во время теста."
 }

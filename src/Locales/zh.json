@@ -1639,5 +1639,19 @@
   "sysinfo.warning": "警告",
   "sysinfo.windows": "Windows",
   "sysinfo.yes": "是",
-  "stress_text.kb": "KB"
+  "stress_text.kb": "KB",
+  "stress.cat_cpu": "处理器",
+  "stress.cat_memory": "内存",
+  "stress.cat_gpu": "显卡",
+  "stress.cat_other": "存储与监控",
+  "stress.tile_custom": "{0} 项测试",
+  "stress.side_settings": "设置",
+  "stress.side_live": "实时",
+  "stress.view_chart": "图表",
+  "stress.view_results": "结果",
+  "stress.g_cpu_power": "CPU 功耗",
+  "stress.g_cpu_load": "CPU 负载",
+  "stress.g_gpu_load": "GPU 负载",
+  "stress.g_need_full": "需要全部传感器 (PawnIO)",
+  "stress.chart_waiting": "测试运行时图表会逐步填充。"
 }

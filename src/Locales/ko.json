@@ -1639,5 +1639,19 @@
   "sysinfo.warning": "경고",
   "sysinfo.windows": "Windows",
   "sysinfo.yes": "예",
-  "stress_text.kb": "KB"
+  "stress_text.kb": "KB",
+  "stress.cat_cpu": "프로세서",
+  "stress.cat_memory": "메모리",
+  "stress.cat_gpu": "그래픽 카드",
+  "stress.cat_other": "저장 장치 및 모니터링",
+  "stress.tile_custom": "테스트 {0}개",
+  "stress.side_settings": "설정",
+  "stress.side_live": "실시간",
+  "stress.view_chart": "그래프",
+  "stress.view_results": "결과",
+  "stress.g_cpu_power": "CPU 전력",
+  "stress.g_cpu_load": "CPU 부하",
+  "stress.g_gpu_load": "GPU 부하",
+  "stress.g_need_full": "전체 센서 필요 (PawnIO)",
+  "stress.chart_waiting": "테스트 중에 그래프가 채워져요."
 }
