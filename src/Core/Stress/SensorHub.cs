@@ -80,7 +80,13 @@ namespace WinCrashDoctor.Stress
         private volatile Computer _computer;
         private bool _computerFull;
         private Timer _timer;
-        private int _leases, _fullLeases, _updating;
+        private int _leases, _fullLeases;
+        /// <summary>
+        /// Serializes every LibreHardwareMonitor call of this process (open, refresh, close). Two Computer instances
+        /// touching the same drivers at once (a close on a worker thread while the next user opens a new one) crashed
+        /// the process with an access violation.
+        /// </summary>
+        private readonly object _lhm = new object();
         private NamedPipeServerStream _pipe;
         private volatile bool _helperLive;
         private volatile FullSensorState _full = FullSensorState.None;
@@ -160,6 +166,7 @@ namespace WinCrashDoctor.Stress
         private void OpenComputer(bool full)
         {
             CloseComputer();
+            lock (_lhm)
             try
             {
                 var c = new Computer
@@ -182,15 +189,14 @@ namespace WinCrashDoctor.Stress
 
         private void CloseComputer()
         {
-            Computer c = _computer;
-            _computer = null;
-            if (c == null) return;
-            // Closed once the refresh in progress (if any) is done: never while LibreHardwareMonitor is still reading.
-            ThreadPool.QueueUserWorkItem(_ =>
+            // Waits for a refresh in progress: never closed while LibreHardwareMonitor is still reading.
+            lock (_lhm)
             {
-                SpinWait.SpinUntil(() => Volatile.Read(ref _updating) == 0, 10000);
+                Computer c = _computer;
+                _computer = null;
+                if (c == null) return;
                 try { c.Close(); } catch (Exception ex) { Log.Warn(ex); }
-            });
+            }
         }
 
         private void StartFull()
@@ -207,18 +213,20 @@ namespace WinCrashDoctor.Stress
 
         private void Poll()
         {
-            if (Interlocked.Exchange(ref _updating, 1) == 1) return; // previous refresh still running (slow SMART read)
+            // Skipped while another refresh (slow SMART read), an open or a close is in progress.
+            if (!Monitor.TryEnter(_lhm)) return;
+            List<RawReading> batch = null;
             try
             {
                 Computer c = _computer;
                 if (c == null || _helperLive) return; // the elevated helper feeds the whole tree meanwhile
-                var batch = new List<RawReading>();
+                batch = new List<RawReading>();
                 foreach (IHardware hw in c.Hardware.ToList())
                     Collect(hw, batch);
-                Commit(batch, false);
             }
-            catch (Exception ex) { Log.Warn(ex); }
-            finally { Volatile.Write(ref _updating, 0); }
+            catch (Exception ex) { Log.Warn(ex); batch = null; }
+            finally { Monitor.Exit(_lhm); }
+            if (batch != null) { try { Commit(batch, false); } catch (Exception ex) { Log.Warn(ex); } }
         }
 
         internal struct RawReading

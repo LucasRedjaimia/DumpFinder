@@ -25,6 +25,8 @@ namespace WinCrashDoctor.Stress
             Action<string, StressStage, Action, StressOutcome> check = (label, stage, arm, expected) => checkT(label, stage, arm, expected, false);
             checkT = (label, stage, arm, expected, cpuTemp) =>
             {
+                // Written before each check: if the process dies (CI), the report still names the check that was running.
+                try { System.IO.File.WriteAllText(outPath, sb + Environment.NewLine + "EN COURS : " + label + Environment.NewLine, new UTF8Encoding(false)); } catch { }
                 if (arm != null) arm();
                 var samples = new List<StressSample>();
                 var runner = new StressRunner();
