@@ -373,8 +373,6 @@
   "ram_stress.not_enough_free_memory_to_test": "Not enough free memory to test: close some apps and try again.",
   "ram_stress.pass": "Pass {0} · {1}",
   "ram_stress.violet_verification_throughput_gb_s": "Violet: verification throughput (GB/s)",
-  "ram_stress.tested_out_of_of_ram_2": "{0} tested out of {1} of RAM ({2:N0} % coverage), no errors.",
-  "ram_stress.1_pass_100": "1 pass = 100 %",
   "ram_stress.write_verify": "write + verify",
   "stress_advice.usual_causes_overly_aggressive_overclock": "Usual causes: overly aggressive overclock or undervolt (PBO, Curve Optimizer, Intel undervolt), EXPO/XMP memory profile or insufficient cooling. Reset CPU settings to BIOS defaults and test again; if it passes, re-apply your tweaks one at a time.",
   "stress_advice.a_core_that_miscalculates_under_light": "A core that miscalculates under light load is the classic sign of an overly aggressive Curve Optimizer (AMD) or per-core undervolt: that core boosts higher than it can sustain. In the BIOS, make its value less negative (e.g. by 3 to 5 steps) and run the core-by-core test again. With no manual tuning at all, update the BIOS; if the error persists, the CPU may be faulty (warranty).",
@@ -1653,5 +1651,7 @@
   "stress.g_cpu_load": "CPU load",
   "stress.g_gpu_load": "GPU load",
   "stress.g_need_full": "Needs all sensors (PawnIO)",
-  "stress.chart_waiting": "The chart fills in while a test runs."
+  "stress.chart_waiting": "The chart fills in while a test runs.",
+  "ram_stress.tested_ram_coverage": "{0} tested out of {1} of RAM (coverage {2}), no errors.",
+  "ram_stress.coverage_sub": "1 × = all tested RAM"
 }

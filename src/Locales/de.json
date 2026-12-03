@@ -373,8 +373,6 @@
   "ram_stress.not_enough_free_memory_to_test": "Nicht genug freier Speicher: Anwendungen schließen und erneut versuchen.",
   "ram_stress.pass": "Durchlauf {0} · {1}",
   "ram_stress.violet_verification_throughput_gb_s": "Violett: Prüfdurchsatz (GB/s)",
-  "ram_stress.tested_out_of_of_ram_2": "{0} von {1} RAM getestet ({2:N0} % Abdeckung), keine Fehler.",
-  "ram_stress.1_pass_100": "1 Durchlauf = 100 %",
   "ram_stress.write_verify": "Schreiben + Prüfen",
   "stress_advice.usual_causes_overly_aggressive_overclock": "Übliche Ursachen: zu aggressives Übertakten oder Undervolting (PBO, Curve Optimizer, Intel-Undervolt), EXPO/XMP-Speicherprofil oder unzureichende Kühlung. CPU-Einstellungen im BIOS auf Standard setzen und erneut testen; wenn es besteht, Anpassungen einzeln wieder aktivieren.",
   "stress_advice.a_core_that_miscalculates_under_light": "Ein Kern, der unter leichter Last falsch rechnet, ist das typische Zeichen eines zu aggressiven Curve Optimizers (AMD) oder Undervolts pro Kern. Im BIOS seinen Wert weniger negativ einstellen (z. B. 3 bis 5 Stufen) und den Kern-für-Kern-Test wiederholen. Ohne manuelle Einstellungen das BIOS aktualisieren; bleibt der Fehler, kann die CPU defekt sein (Garantie).",
@@ -1653,5 +1651,7 @@
   "stress.g_cpu_load": "CPU-Last",
   "stress.g_gpu_load": "GPU-Last",
   "stress.g_need_full": "Benötigt alle Sensoren (PawnIO)",
-  "stress.chart_waiting": "Das Diagramm füllt sich während eines Tests."
+  "stress.chart_waiting": "Das Diagramm füllt sich während eines Tests.",
+  "ram_stress.tested_ram_coverage": "{0} von {1} RAM getestet (Abdeckung {2}), keine Fehler.",
+  "ram_stress.coverage_sub": "1 × = gesamter getesteter RAM"
 }

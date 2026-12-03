@@ -194,5 +194,17 @@ namespace WinCrashDoctor.Stress
         public static string SmallSize(double bytes) { return bytes < (1L << 20) ? (bytes / 1024.0).ToString("N0") + " " + Localizer.S("stress_text.kb") : Size(bytes); }
 
         public static string MbPerSec(double mb) { return mb.ToString("N0") + " " + Localizer.S("stress_text.mb_s"); }
+
+        /// <summary>
+        /// RAM coverage (100 = all tested memory verified once): a percentage until the first full pass, then a
+        /// multiple ("1 213 ×" rather than "121 327 %", which is what a long run reaches on fast memory).
+        /// </summary>
+        public static string CoverageValue(double percent)
+        {
+            if (percent <= 0) return "—";
+            if (percent < 100) return percent.ToString("N0") + " %";
+            double times = percent / 100.0;
+            return times.ToString(times < 10 ? "N1" : "N0") + " ×";
+        }
     }
 }
