@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Linq;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
@@ -30,9 +31,43 @@ namespace WinCrashDoctor.Stress
         /// </summary>
         public static void SweepOrphans()
         {
+            foreach (string d in StressPlanner.FixedDrives())
+            {
+                string f = TestFolder(d, false);
+                if (f != null) { SweepIn(f); RemoveFolderIfEmpty(d); }
+            }
+        }
+
+        /// <summary>Where the test file goes: %TEMP% on its drive, "X:\DumpFinderTest" on any other drive.</summary>
+        internal static string TestFolder(string drive, bool create)
+        {
+            if (string.Equals(drive, StressPlanner.TestDrive, StringComparison.OrdinalIgnoreCase)) return Path.GetTempPath();
+            string dir = drive + "\\" + OtherDriveFolder;
             try
             {
-                string dir = Path.GetTempPath();
+                if (create) Directory.CreateDirectory(dir);
+                return Directory.Exists(dir) ? dir : null;
+            }
+            catch (Exception ex) { Log.Warn(ex); return create ? Path.GetTempPath() : null; }
+        }
+
+        private const string OtherDriveFolder = "DumpFinderTest";
+
+        private static void RemoveFolderIfEmpty(string drive)
+        {
+            if (string.Equals(drive, StressPlanner.TestDrive, StringComparison.OrdinalIgnoreCase)) return;
+            try
+            {
+                string dir = drive + "\\" + OtherDriveFolder;
+                if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
+            }
+            catch { }
+        }
+
+        private static void SweepIn(string dir)
+        {
+            try
+            {
                 foreach (string f in Directory.GetFiles(dir, FilePrefix + "*.bin"))
                 {
                     try
@@ -80,19 +115,20 @@ namespace WinCrashDoctor.Stress
         public static StressStageResult Run(StageContext ctx)
         {
             SweepOrphans(); // leftovers of a crashed run would eat the free space measured below
-            string drive = StressPlanner.TestDrive;
-            string root = Path.GetPathRoot(Path.GetTempPath());
+            string drive = StressPlanner.DriveOf(ctx.Opt.DiskDrive);
+            string root = drive + "\\";
+            string folder = TestFolder(drive, true);
             long reserve = 10L << 30;
             try { reserve = StressPlanner.DiskReserve(new DriveInfo(root).TotalSize); } catch (Exception ex) { Log.Warn(ex); }
             // Free space may have changed since the plan was built (it can be hours old): measure it again now.
-            long span = Math.Min(ctx.Stage.DiskSpanBytes, StressPlanner.DiskSpanFor(ctx.Stage.DiskSpanBytes));
+            long span = Math.Min(ctx.Stage.DiskSpanBytes, StressPlanner.DiskSpanFor(ctx.Stage.DiskSpanBytes, drive));
             span -= span % Block;
             if (span < 1L << 30)
                 return StressAdvice.Skipped(ctx, string.Format(Localizer.S("disk_stress.not_enough_free_space_on_for"), drive, StressText.Gb(reserve + (1L << 30))));
 
             long writeCap = StressPlanner.DiskWriteCap(span);
             bool capped = false;
-            string path = Path.Combine(Path.GetTempPath(), FilePrefix + Process.GetCurrentProcess().Id + ".bin");
+            string path = Path.Combine(folder, FilePrefix + Process.GetCurrentProcess().Id + ".bin");
             IntPtr buf = Native.AllocAligned(Block);
             if (buf == IntPtr.Zero) throw new OutOfMemoryException("VirtualAlloc");
             var st = new Stats();
@@ -125,6 +161,7 @@ namespace WinCrashDoctor.Stress
             {
                 Native.FreeAligned(buf);
                 try { if (File.Exists(path)) File.Delete(path); } catch { }
+                RemoveFolderIfEmpty(drive);
             }
 
             string summary = string.Format(Localizer.S("disk_stress.written_then_read_back_from_and"),
@@ -250,7 +287,7 @@ namespace WinCrashDoctor.Stress
         {
             ctx.Publish(status, new[]
             {
-                StressTile.Make(StressText.Throughput, StressText.MbPerSec(mbps), StressPlanner.TestDrive),
+                StressTile.Make(StressText.Throughput, StressText.MbPerSec(mbps), StressPlanner.DriveOf(ctx.Opt.DiskDrive)),
                 StressTile.Make(StressText.Latency, latMs.ToString("N0") + " ms", StressText.Max + " " + st.MaxLatencyMs.ToString("N0") + " ms", st.Spikes > 0 ? 2 : 0),
                 StressTile.Make(Localizer.S("disk_stress.verified"), StressText.Gb(st.Verified), Localizer.S("disk_stress.written") + StressText.Gb(st.Written)),
                 ctx.ErrorTile(0)

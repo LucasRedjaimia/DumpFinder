@@ -111,12 +111,8 @@ namespace WinCrashDoctor
         {
             OpenHardwareSub(2);
             if (!plan.HasValue || _stressRunner.IsRunning || _cbStressPlan == null) return;
-            int idx = (int)plan.Value;
-            _stressPlan = plan.Value;
-            if (idx < _cbStressPlan.Items.Count && _cbStressPlan.SelectedIndex != idx)
-                _cbStressPlan.SelectedIndex = idx; // SelectionChanged refreshes the hint
-            else
-                UpdateStressPlanHint();
+            SwitchStressView(StressViewTests);
+            SelectStressPlan(plan.Value); // SelectionChanged refreshes the options and the hint
         }
 
         /// <summary>
@@ -267,10 +263,10 @@ namespace WinCrashDoctor
                 // Stress plans
                 bool running = _stressRunner.IsRunning;
                 check(TryNavigate("nav:stress_ram", false) && _activeTab == TabHardware && _healthSubTab == 2
-                      && (running || (_stressPlan == StressPlanKind.Ram && _cbStressPlan.SelectedIndex == (int)StressPlanKind.Ram)),
+                      && (running || (_stressPlan == StressPlanKind.Ram && _cbStressPlan.SelectedIndex == StressPlanIndex(StressPlanKind.Ram))),
                       "nav:stress_ram -> Matériel › Test de stabilité, plan RAM");
                 check(TryNavigate("nav:stress_cpu", false) && _activeTab == TabHardware && _healthSubTab == 2
-                      && (running || (_stressPlan == StressPlanKind.CpuAllCore && _cbStressPlan.SelectedIndex == (int)StressPlanKind.CpuAllCore)),
+                      && (running || (_stressPlan == StressPlanKind.CpuAllCore && _cbStressPlan.SelectedIndex == StressPlanIndex(StressPlanKind.CpuAllCore))),
                       "nav:stress_cpu -> Matériel › Test de stabilité, plan CPU");
                 check(TryNavigate("nav:hardware", false) && _activeTab == TabHardware && _healthSubTab == 0, "nav:hardware -> Matériel › Matériel & BIOS");
 
@@ -355,11 +351,8 @@ namespace WinCrashDoctor
                 _onlyHardwareRelevantFixes = savedHwFilter;
                 UpdateFixGroupStyles();
                 if (_lastResult != null && _lastResult.Fixes != null) RenderFixesCards(_lastResult.Fixes);
-                if (!_stressRunner.IsRunning && _cbStressPlan != null && (int)savedPlan < _cbStressPlan.Items.Count)
-                {
-                    _stressPlan = savedPlan;
-                    _cbStressPlan.SelectedIndex = (int)savedPlan;
-                }
+                if (!_stressRunner.IsRunning && _cbStressPlan != null && StressPlanIndex(savedPlan) >= 0)
+                    SelectStressPlan(savedPlan);
                 SwitchHealthSubTab(savedSub);
                 SwitchTab(savedTab);
             }

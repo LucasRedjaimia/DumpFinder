@@ -369,38 +369,86 @@ __kernel void vcheck(__global const uint* p, uint seed, uint base, uint inv, uin
         }
 
         // ==================== Verified compute ====================
+        /// <summary>
+        /// Verified OpenCL compute with the stage's load shape: steady (any intensity), variable (rising steps) or
+        /// switch (two intensities alternating every 200 ms to 10 s). Intensity is a duty cycle: short verified launches
+        /// for that share of each window, idle for the rest — the sudden swings test the GPU's voltage regulation.
+        /// </summary>
         public static StressStageResult RunCompute(StageContext ctx)
         {
             StressStageResult skip;
             OpenClDevice d = Device(ctx, out skip);
             if (skip != null) return skip;
 
+            StressOptions o = ctx.Opt;
+            bool full = o.GpuMode == GpuLoadMode.Steady && o.GpuIntensity1 >= 100;
+            int windowMs = o.GpuMode == GpuLoadMode.Switch ? Math.Max(100, Math.Min(250, o.GpuSwitchMs / 2)) : 250;
             ctx.Publish(StressText.Calibrating, SensorTiles(ctx, d.Name, 0), double.NaN, double.NaN, PowerLegend);
-            using (BurnJob job = BurnJob.Calibrate(d, 120))
+            using (BurnJob job = BurnJob.Calibrate(d, full ? 120 : Math.Max(8, windowMs / 12)))
             {
                 if (job.Error == "inconsistent") return StressAdvice.GpuComputeFailed(ctx, Localizer.S("gpu_stress.already_during_calibration"));
                 if (job.Error != null) return StressAdvice.GpuDriverReset(ctx, job.Error);
 
-                long launches = 0;
+                long launches = 0, switches = 0;
+                int lastPct = -1;
                 var tick = Stopwatch.StartNew();
+                var clock = Stopwatch.StartNew();
                 while (!ctx.ShouldStop)
                 {
-                    int bad;
-                    int rc = job.Run(out bad);
-                    if (rc != 0) return StressAdvice.GpuDriverReset(ctx, "OpenCL " + rc);
-                    launches++;
-                    if (bad > 0)
-                        return StressAdvice.GpuComputeFailed(ctx, string.Format(Localizer.S("gpu_stress.wrong_value_s_out_of_1"), bad, job.N));
+                    long wStart = clock.ElapsedMilliseconds;
+                    int pct = full ? 100 : Intensity(o, wStart);
+                    if (pct != lastPct) { if (lastPct >= 0) switches++; lastPct = pct; }
+                    long onUntil = wStart + windowMs * pct / 100;
+                    while (pct > 0 && !ctx.ShouldStop)
+                    {
+                        int bad;
+                        int rc = job.Run(out bad);
+                        if (rc != 0) return StressAdvice.GpuDriverReset(ctx, "OpenCL " + rc);
+                        launches++;
+                        if (bad > 0)
+                            return StressAdvice.GpuComputeFailed(ctx, string.Format(Localizer.S("gpu_stress.wrong_value_s_out_of_1"), bad, job.N));
+                        if (clock.ElapsedMilliseconds >= onUntil) break;
+                    }
+                    if (pct < 100)
+                    {
+                        int rest = (int)(wStart + windowMs - clock.ElapsedMilliseconds);
+                        if (rest > 0) Thread.Sleep(rest);
+                    }
                     if (tick.ElapsedMilliseconds >= 1000)
                     {
                         tick.Restart();
                         string sub = string.Format(Localizer.S("gpu_stress.0_n0_verified_launches"), launches);
-                        ctx.Publish(d.Name + " · " + string.Format(Localizer.S("gpu_stress.0_f0_ms_per_launch"), job.LaunchMs),
-                            SensorTiles(ctx, sub, 0), ctx.Gpu.PowerW, ctx.Gpu.TempC, PowerLegend);
+                        StressTile[] tiles = SensorTiles(ctx, sub, 0);
+                        if (!full)
+                            tiles[0] = StressTile.Make(Localizer.S("gpu_stress.intensity"), pct + " %",
+                                Localizer.F("gpu_stress.load_changes", switches) + " · " + Num(ctx.Gpu.ClockMhz, "MHz"));
+                        ctx.Publish(d.Name + " · " + (full ? string.Format(Localizer.S("gpu_stress.0_f0_ms_per_launch"), job.LaunchMs)
+                                                           : Localizer.Render(StressText.VariantRef(StressStageKind.GpuCompute, o))),
+                            tiles, ctx.Gpu.PowerW, ctx.Gpu.TempC, PowerLegend);
                     }
                 }
                 return StressAdvice.Passed(ctx, string.Format(Localizer.S("gpu_stress.0_n0_verified_launches_on_no"),
-                    launches, d.Name, Num(ctx.Gpu.PeakPowerW, "W"), Num(ctx.Gpu.PeakTempC, "°C")));
+                    launches, d.Name, Num(ctx.Gpu.PeakPowerW, "W"), Num(ctx.Gpu.PeakTempC, "°C"))
+                    + (full ? "" : " " + Localizer.F("gpu_stress.load_changes_summary", switches)));
+            }
+        }
+
+        /// <summary>Intensity (0-100 %) of the load shape at <paramref name="ms"/> into the stage.</summary>
+        internal static int Intensity(StressOptions o, long ms)
+        {
+            switch (o.GpuMode)
+            {
+                case GpuLoadMode.Switch:
+                    return (ms / Math.Max(1, o.GpuSwitchMs)) % 2 == 0 ? o.GpuIntensity1 : o.GpuIntensity2;
+                case GpuLoadMode.Variable:
+                {
+                    int lo = Math.Min(o.GpuIntensity1, o.GpuIntensity2), hi = Math.Max(o.GpuIntensity1, o.GpuIntensity2);
+                    int steps = Math.Max(1, (hi - lo) / Math.Max(1, o.GpuStep) + 1);
+                    long idx = (ms / 1000 / Math.Max(1, o.GpuStepSec)) % steps;
+                    return (int)Math.Min(hi, lo + idx * o.GpuStep);
+                }
+                default:
+                    return o.GpuIntensity1;
             }
         }
 
@@ -413,7 +461,7 @@ __kernel void vcheck(__global const uint* p, uint seed, uint base, uint inv, uin
 
             long chunkWords = d.MaxAlloc >= (256L << 20) ? (1L << 26) : (1L << 24);
             long chunkBytes = chunkWords * 4;
-            long target = (long)(d.GlobalMem * 0.80);
+            long target = (long)(d.GlobalMem * (ctx.Opt.VramPercent / 100.0));
             if (d.UnifiedMemory)
             {
                 // Integrated GPU: its "video memory" is system RAM. Never take more than half of what is free right now.
@@ -627,6 +675,90 @@ __kernel void vcheck(__global const uint* p, uint seed, uint base, uint inv, uin
             {
                 if (!workerHung) job.Dispose();
             }
+        }
+
+        // ==================== Power: CPU + GPU at full load together ====================
+        /// <summary>
+        /// The heaviest steady load the PC can draw: every logical processor on "Extreme" SIMD work and the GPU on
+        /// continuous verified compute, at the same time. Tests the power supply (and its 12 V rail), the VRMs and
+        /// the case airflow with both big heat sources running; both sides keep verifying their results.
+        /// </summary>
+        public static StressStageResult RunPower(StageContext ctx)
+        {
+            StressStageResult skip;
+            OpenClDevice d = Device(ctx, out skip);
+            if (skip != null) return skip;
+
+            ctx.Publish(StressText.Calibrating, PowerTiles(ctx, 0), double.NaN, double.NaN);
+            var calib = CpuCalib.Make(80);
+            if (!calib.Consistent) return StressAdvice.CpuFailed(ctx, -1, StressText.CpuInconsistent);
+            BurnJob job = BurnJob.Calibrate(d, 60);
+            bool workerHung = false;
+            try
+            {
+                if (job.Error == "inconsistent") return StressAdvice.GpuComputeFailed(ctx, Localizer.S("gpu_stress.already_during_calibration"));
+                if (job.Error != null) return StressAdvice.GpuDriverReset(ctx, job.Error);
+
+                int gpuBad = 0, gpuRc = 0, quit = 0;
+                long launches = 0;
+                using (var pool = new CpuLoadPool(Environment.ProcessorCount, calib, CpuInstr.Simd, true, null, ThreadPriority.BelowNormal))
+                {
+                    var gpuThread = new Thread(() =>
+                    {
+                        try
+                        {
+                            while (Volatile.Read(ref quit) == 0 && !ctx.ShouldStop && gpuBad == 0 && gpuRc == 0)
+                            {
+                                int bad;
+                                int rc = job.Run(out bad);
+                                if (rc != 0) gpuRc = rc;
+                                if (bad > 0) gpuBad = bad;
+                                Interlocked.Increment(ref launches);
+                            }
+                        }
+                        catch (Exception ex) { Log.Warn(ex); gpuRc = -1; }
+                    }) { IsBackground = true, Priority = ThreadPriority.AboveNormal, Name = "df-gpu-power" };
+                    gpuThread.Start();
+
+                    while (!ctx.ShouldStop && gpuBad == 0 && gpuRc == 0 && pool.Errors == 0)
+                    {
+                        ctx.Sleep(1000);
+                        double cpuW = ctx.CpuTemp != null ? ctx.CpuTemp.PowerW : double.NaN;
+                        double total = (double.IsNaN(cpuW) ? 0 : cpuW) + (double.IsNaN(ctx.Gpu.PowerW) ? 0 : ctx.Gpu.PowerW);
+                        ctx.Publish(Localizer.F("gpu_stress.power_status", Environment.ProcessorCount, d.Name),
+                            PowerTiles(ctx, Interlocked.Read(ref launches) + Interlocked.Read(ref pool.Units)),
+                            total > 0 ? total : double.NaN, ctx.CpuTempValue, Localizer.S("gpu_stress.power_legend"));
+                    }
+                    Volatile.Write(ref quit, 1);
+                    if (!gpuThread.Join(5000))
+                    {
+                        workerHung = true;
+                        d.Abandon();
+                        Log.Warn("GPU power worker still inside OpenCL after 5 s: its OpenCL objects are leaked instead of released.");
+                    }
+                    if (pool.Errors > 0) return StressAdvice.CpuFailed(ctx, pool.FirstErrorCpu, pool.FirstErrorWork);
+                }
+                if (workerHung) return StressAdvice.GpuDriverReset(ctx, Localizer.S("gpu_stress.gpu_computation_stopped_responding"));
+                if (gpuRc != 0) return StressAdvice.GpuDriverReset(ctx, "OpenCL " + gpuRc);
+                if (gpuBad > 0) return StressAdvice.GpuComputeFailed(ctx, string.Format(Localizer.S("gpu_stress.wrong_value_s_out_of_1"), gpuBad, job.N));
+                return StressAdvice.Passed(ctx, Localizer.F("gpu_stress.power_passed", Num(ctx.Gpu.PeakPowerW, "W")) + ctx.CpuTempSummary);
+            }
+            finally
+            {
+                if (!workerHung) job.Dispose();
+            }
+        }
+
+        private static StressTile[] PowerTiles(StageContext ctx, long units)
+        {
+            GpuSensor g = ctx.Gpu;
+            return new[]
+            {
+                ctx.CpuTempTile(),
+                StressTile.Make(StressText.GpuPower, Num(g.PowerW, "W"), g.Available ? NumPeak(g.PeakPowerW, "W") : Localizer.S("gpu_stress.no_sensor")),
+                StressTile.Make(StressText.GpuTemp, Num(g.TempC, "°C"), g.Available ? NumPeak(g.PeakTempC, "°C") : Localizer.S("gpu_stress.no_sensor")),
+                ctx.ErrorTile(0)
+            };
         }
 
         private static StressTile[] TransientTiles(StageContext ctx, int half, long swings)

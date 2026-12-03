@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,16 +24,23 @@ namespace WinCrashDoctor.Stress
         public GpuSensor Gpu;
         public CpuTempFeed CpuTemp;
         public Func<OpenClDevice> GpuDevice;
+        public StressSettings Settings = new StressSettings();
         public volatile bool Abort;
         /// <summary>Set by the thermal watchdog: which part overheated (stage stopped), and its temperature.</summary>
         public volatile OverheatPart Overheat;
         public double OverheatTempC;
+        /// <summary>Name of the sensor that tripped the watchdog ("GPU Hot Spot"…), null for the main temperature.</summary>
+        public string OverheatSensor;
+        private StressOptions _opt;
 
         public StageContext(StressRunner runner, Action<StressSample> emit)
         {
             _runner = runner;
             _emit = emit;
         }
+
+        /// <summary>Options of the stage (defaults when it has none).</summary>
+        public StressOptions Opt { get { return _opt ?? (_opt = Stage.Options); } }
 
         public double Elapsed { get { return _sw.Elapsed.TotalSeconds; } }
         public bool UserStopped { get { return _runner.StopRequested; } }
@@ -74,7 +82,7 @@ namespace WinCrashDoctor.Stress
         public StressTile CpuTempTile()
         {
             double t = CpuTempValue;
-            return StressTile.Make(StressText.CpuTemp, CpuTempText, CpuTempSub, double.IsNaN(t) ? 0 : (t >= 95 ? 2 : 0));
+            return StressTile.Make(StressText.CpuTemp, CpuTempText, CpuTempSub, double.IsNaN(t) ? 0 : (t >= Settings.CpuCritC - 5 ? 2 : 0));
         }
 
         /// <summary>" Max CPU temperature: 81 °C." (localized) for the stage summary (empty without a reading).</summary>
@@ -127,11 +135,81 @@ namespace WinCrashDoctor.Stress
             });
         }
 
-        public void Log(string line)
+        public void Log(string line) { Log(line, false); }
+
+        /// <summary>A log line that reports an error (the page can play the error sound).</summary>
+        public void LogError(string line) { Log(line, true); }
+
+        private void Log(string line, bool error)
         {
             if (_emit != null)
-                _emit(new StressSample { StageIndex = Index, StageCount = Count, Kind = Stage.Kind, StageName = StressText.StageName(Stage.Kind), LogLine = line, Series1 = double.NaN, Series2 = double.NaN });
+                _emit(new StressSample
+                {
+                    StageIndex = Index, StageCount = Count, Kind = Stage.Kind, StageName = StressText.StageName(Stage.Kind),
+                    LogLine = line, LogIsError = error, Series1 = double.NaN, Series2 = double.NaN
+                });
         }
+    }
+
+    /// <summary>Highest / lowest key sensor values seen during one stage (for the results and the report).</summary>
+    internal sealed class PeakTracker
+    {
+        private readonly object _lock = new object();
+        private SensorValue _cpuT, _cpuW, _gpuT, _hot, _mem, _gpuW, _dimm, _ssd;
+        private SensorValue _vMin, _vMax, _r12Min, _r12Max;
+
+        public void Sample(SensorHub hub, GpuSensor gpu, bool disk)
+        {
+            SensorValue cpuT = hub.CpuTemp, cpuW = hub.CpuPower, v = hub.CpuVcore, gT = hub.GpuTemp, hot = hub.GpuHotSpot,
+                        mem = hub.GpuMemTemp, gW = hub.GpuPower, r12 = hub.Rail12V, dimm = hub.HottestDimm, ssd = disk ? hub.HottestDrive : null;
+            if (gT == null && gpu != null && !double.IsNaN(gpu.TempC))
+                gT = new SensorValue { Kind = SensorKind.Temperature, Name = "GPU", Value = gpu.TempC };
+            if (gW == null && gpu != null && !double.IsNaN(gpu.PowerW))
+                gW = new SensorValue { Kind = SensorKind.Power, Name = "GPU", Value = gpu.PowerW };
+            lock (_lock)
+            {
+                Max(ref _cpuT, cpuT); Max(ref _cpuW, cpuW); Max(ref _gpuT, gT); Max(ref _hot, hot); Max(ref _mem, mem);
+                Max(ref _gpuW, gW); Max(ref _dimm, dimm); Max(ref _ssd, ssd);
+                Max(ref _vMax, v); Min(ref _vMin, v); Max(ref _r12Max, r12); Min(ref _r12Min, r12);
+            }
+        }
+
+        private static void Max(ref SensorValue keep, SensorValue v)
+        {
+            if (v != null && !double.IsNaN(v.Value) && (keep == null || v.Value > keep.Value)) keep = v;
+        }
+
+        private static void Min(ref SensorValue keep, SensorValue v)
+        {
+            if (v != null && !double.IsNaN(v.Value) && (keep == null || v.Value < keep.Value)) keep = v;
+        }
+
+        public List<string> Lines()
+        {
+            var l = new List<string>();
+            lock (_lock)
+            {
+                Action<string, SensorValue> max = (label, s) => { if (s != null) l.Add(Localizer.Ref("stress_peaks.max", label, s.Format(s.Value))); };
+                Action<string, SensorValue, SensorValue> range = (label, lo, hi) =>
+                {
+                    if (lo != null && hi != null) l.Add(Localizer.Ref("stress_peaks.range", label, lo.Format(lo.Value), hi.Format(hi.Value)));
+                };
+                max("CPU", _cpuT);
+                max("CPU", _cpuW);
+                range("Vcore", _vMin, _vMax);
+                max("GPU", _gpuT);
+                max("GPU hot spot", _hot);
+                max("GPU memory", _mem);
+                max("GPU", _gpuW);
+                range("+12V", _r12Min, _r12Max);
+                max("DIMM", _dimm);
+                max("SSD", _ssd);
+            }
+            return l;
+        }
+
+        /// <summary>Lowest 12 V rail reading (NaN without a motherboard sensor).</summary>
+        public double Min12V { get { lock (_lock) return _r12Min != null ? _r12Min.Value : double.NaN; } }
     }
 
     /// <summary>What the page shows before a run (detected once, in the background).</summary>
@@ -139,6 +217,8 @@ namespace WinCrashDoctor.Stress
     {
         public int Cores, Threads;
         public string Simd;
+        public string Hybrid;
+        public long L2Bytes, L3Bytes;
         public string GpuName;
         public long GpuMemBytes;
         public string GpuSensor;
@@ -149,7 +229,7 @@ namespace WinCrashDoctor.Stress
         public long DiskFreeBytes;
     }
 
-    /// <summary>Runs a plan stage by stage, watches the Windows log, and records the outcome.</summary>
+    /// <summary>Runs a plan stage by stage, watches the Windows log and the sensors, and records the outcome.</summary>
     public sealed class StressRunner
     {
         private volatile bool _stop;
@@ -158,41 +238,75 @@ namespace WinCrashDoctor.Stress
 
         public void RequestStop() { _stop = true; }
 
-        public Task<StressRunRecord> RunAsync(StressPlan plan, Action<StressSample> onSample, bool cpuTemp = false)
+        public Task<StressRunRecord> RunAsync(StressPlan plan, Action<StressSample> onSample, bool fullSensors = false, StressSettings settings = null)
         {
             _stop = false;
             IsRunning = true;
+            StressSettings s = (settings ?? StressSettings.Current).Sanitized();
             return Task.Run(() =>
             {
-                try { return Run(plan, onSample, cpuTemp); }
+                try { return Run(plan, onSample, fullSensors, s); }
                 finally { IsRunning = false; }
             });
         }
 
-        private StressRunRecord Run(StressPlan plan, Action<StressSample> emit, bool cpuTemp)
+        private volatile PeakTracker _tracker;
+        private volatile string _stageLabel = "";
+        private volatile bool _diskStage;
+
+        private StressRunRecord Run(StressPlan plan, Action<StressSample> emit, bool fullSensors, StressSettings settings)
         {
             var record = new StressRunRecord
             {
                 Time = DateTime.Now,
                 Plan = plan.Kind,
                 PlanName = StressText.PlanName(plan.Kind),
+                Level = plan.Level.HasValue ? (int)plan.Level.Value : -1,
                 Stages = new List<StressStageResult>()
             };
-            bool needsGpu = plan.Uses(StressStageKind.GpuCompute) || plan.Uses(StressStageKind.Vram) || plan.Uses(StressStageKind.Transient);
+            bool needsGpu = plan.UsesGpu || plan.Uses(StressStageKind.Monitor);
             OpenClDevice device = null;
             bool deviceTried = false;
             bool gpuDriverDown = false;
+            bool haltedOnError = false;
             double offset = 0;
+            SensorHub hub = SensorHub.Instance;
+            StressRunningMarker marker = null;
+            var markerWatch = Stopwatch.StartNew();
 
             Native.SetThreadExecutionState(Native.ES_CONTINUOUS | Native.ES_SYSTEM_REQUIRED); // no sleep mid-test (same thread clears it)
+            SensorHub.Lease lease = hub.Acquire(false);
+            SensorCsv csv = settings.RecordCsv ? SensorCsv.Start() : null;
+            if (csv != null) record.SensorLog = csv.Path;
+            GpuSensor gpuForTick = null;
+            Action onTick = () =>
+            {
+                try
+                {
+                    if (csv != null) csv.Write(hub.Snapshot(), _stageLabel);
+                    PeakTracker t = _tracker;
+                    if (t != null) t.Sample(hub, gpuForTick, _diskStage);
+                    // The last readings survive a crash: refreshed in the running marker every 5 s.
+                    StressRunningMarker m = marker;
+                    if (m != null && markerWatch.ElapsedMilliseconds >= 5000)
+                    {
+                        markerWatch.Restart();
+                        m.LastSensors = hub.KeyLines();
+                        m.LastSensorsTime = DateTime.Now;
+                        History.SaveStressMarker(m);
+                    }
+                }
+                catch (Exception ex) { Log.Warn(ex); }
+            };
+            hub.Ticked += onTick;
             try
             {
                 using (var cpu = new CpuClockSensor())
                 using (var gpu = new GpuSensor())
                 {
                     if (needsGpu) gpu.Start();
-                    bool needsCpuTemp = cpuTemp && (plan.Uses(StressStageKind.CpuAllCore) || plan.Uses(StressStageKind.CpuPerCore) || plan.Uses(StressStageKind.Transient));
-                    CpuTempFeed temp = needsCpuTemp ? CpuTempFeed.Start() : null;
+                    gpuForTick = gpu;
+                    CpuTempFeed temp = fullSensors ? CpuTempFeed.Start() : null;
                     Func<OpenClDevice> getDevice = () =>
                     {
                         if (!deviceTried) { deviceTried = true; device = OpenClDevice.TryOpen(); }
@@ -204,20 +318,26 @@ namespace WinCrashDoctor.Stress
                         for (int i = 0; i < plan.Stages.Count; i++)
                         {
                             StressStage st = plan.Stages[i];
-                            if (_stop) { record.Stages.Add(StressAdvice.NotRun(st.Kind)); continue; }
-                            bool gpuStage = st.Kind == StressStageKind.GpuCompute || st.Kind == StressStageKind.Vram || st.Kind == StressStageKind.Transient;
-                            if (gpuStage && gpuDriverDown) { record.Stages.Add(StressAdvice.SkippedAfterDriverReset(st.Kind)); offset += st.DurationSec; continue; }
+                            if (_stop || haltedOnError) { record.Stages.Add(StressAdvice.NotRun(st.Kind, st.Variant)); continue; }
+                            bool gpuStage = StressStage.IsGpu(st.Kind);
+                            if (gpuStage && gpuDriverDown) { record.Stages.Add(StressAdvice.SkippedAfterDriverReset(st.Kind, st.Variant)); offset += st.DurationSec; continue; }
 
-                            History.SaveStressMarker(new StressRunningMarker
+                            marker = new StressRunningMarker
                             {
                                 Started = record.Time,
                                 Plan = plan.Kind,
+                                Level = record.Level,
                                 StageIndex = i,
                                 StageCount = plan.Stages.Count,
                                 Stage = st.Kind,
+                                Variant = st.Variant,
                                 StageStarted = DateTime.Now,
-                                Done = record.Stages.ToList()
-                            });
+                                Done = record.Stages.ToList(),
+                                SensorLog = record.SensorLog,
+                                LastSensors = hub.KeyLines(),
+                                LastSensorsTime = DateTime.Now
+                            };
+                            History.SaveStressMarker(marker);
 
                             var ctx = new StageContext(this, emit)
                             {
@@ -229,19 +349,30 @@ namespace WinCrashDoctor.Stress
                                 Cpu = cpu,
                                 Gpu = gpu,
                                 CpuTemp = temp,
-                                GpuDevice = getDevice
+                                GpuDevice = getDevice,
+                                Settings = settings
                             };
                             gpu.ResetPeaks();
                             if (temp != null) temp.ResetPeak();
+                            var tracker = new PeakTracker();
+                            _diskStage = st.Kind == StressStageKind.Disk;
+                            _stageLabel = StressText.StageName(st.Kind) + (string.IsNullOrEmpty(st.Variant) ? "" : " (" + Localizer.RenderEn(st.Variant) + ")");
+                            _tracker = tracker;
                             StressStageResult res = RunStage(ctx);
+                            _tracker = null;
                             res.DurationSec = Math.Round(ctx.Elapsed);
+                            res.Variant = st.Variant;
+                            res.Peaks = tracker.Lines();
+                            StressAdvice.CheckRail(ctx, res, tracker.Min12V);
                             record.Stages.Add(res);
                             if (gpuStage && res.Outcome == StressOutcome.Failed && res.FixIds != null && res.FixIds.Contains("tdr")) gpuDriverDown = true;
+                            if (settings.StopOnError && res.Outcome == StressOutcome.Failed) haltedOnError = true;
                             offset += st.DurationSec;
                         }
                     }
                     finally
                     {
+                        marker = null;
                         if (device != null) device.Dispose();
                         if (temp != null) temp.Dispose();
                     }
@@ -249,41 +380,55 @@ namespace WinCrashDoctor.Stress
             }
             finally
             {
+                hub.Ticked -= onTick;
+                if (csv != null) csv.Dispose();
+                lease.Dispose();
                 // Always undone, even if something above throws: otherwise the PC could never sleep again until the
                 // app exits, and the next launch would report a false "crashed / abandoned during the test".
                 Native.SetThreadExecutionState(Native.ES_CONTINUOUS);
                 try { History.ClearStressMarker(); } catch (Exception ex) { Log.Warn(ex); }
             }
 
-            record.Completed = !_stop;
+            record.Completed = !_stop && !haltedOnError;
             History.AddStressRun(record);
             return record;
         }
 
         private StressStageResult RunStage(StageContext ctx)
         {
-            var watch = new EventWatch(DateTime.Now.AddSeconds(-1));
             StressStageKind kind = ctx.Stage.Kind;
-            bool gpuStage = kind == StressStageKind.GpuCompute || kind == StressStageKind.Vram || kind == StressStageKind.Transient;
+            var watch = new EventWatch(DateTime.Now.AddSeconds(-1), kind == StressStageKind.Disk ? ctx.Opt.DiskDrive : null);
+            bool gpuStage = StressStage.IsGpu(kind);
+            bool monitor = kind == StressStageKind.Monitor;
+            double cpuCut = ctx.Settings.CpuCritC, gpuCut = ctx.Settings.GpuCritC;
+            SensorHub hub = SensorHub.Instance;
 
             int hotCpuSec = 0, hotGpuSec = 0;
             object thermalLock = new object();
             using (var timer = new Timer(_ =>
             {
                 // Thermal safety net: stop the stage when a part stays this hot. Modern CPUs and GPUs throttle and
-                // eventually shut down on their own; this stops the load first and tells the user why.
+                // eventually shut down on their own; this stops the load first and tells the user why. The GPU also
+                // trips on its hot spot (cutoff + 15 °C) or its memory junction (108 °C) when those sensors exist.
                 lock (thermalLock)
                 {
                     double cpuT = StressFaults.HotCpuC > 0 ? StressFaults.HotCpuC : ctx.CpuTempValue;
                     double gpuT = ctx.Gpu != null ? ctx.Gpu.TempC : double.NaN;
-                    hotCpuSec = !double.IsNaN(cpuT) && cpuT >= CpuCutoffC ? hotCpuSec + WatchPeriodSec : 0;
-                    hotGpuSec = !double.IsNaN(gpuT) && gpuT >= GpuCutoffC ? hotGpuSec + WatchPeriodSec : 0;
+                    string gpuSensor = null;
+                    if (double.IsNaN(gpuT)) { SensorValue g = hub.GpuTemp; if (g != null) gpuT = g.Value; }
+                    SensorValue hot = hub.GpuHotSpot, mem = hub.GpuMemTemp;
+                    bool gpuHot = !double.IsNaN(gpuT) && gpuT >= gpuCut;
+                    if (!gpuHot && hot != null && hot.Value >= gpuCut + 15) { gpuHot = true; gpuT = hot.Value; gpuSensor = hot.Name; }
+                    if (!gpuHot && mem != null && mem.Value >= 108) { gpuHot = true; gpuT = mem.Value; gpuSensor = mem.Name; }
+                    hotCpuSec = !double.IsNaN(cpuT) && cpuT >= cpuCut ? hotCpuSec + WatchPeriodSec : 0;
+                    hotGpuSec = gpuHot ? hotGpuSec + WatchPeriodSec : 0;
                     if (ctx.Overheat == OverheatPart.None && (hotCpuSec >= OverheatSustainSec || hotGpuSec >= OverheatSustainSec))
                     {
                         bool cpu = hotCpuSec >= OverheatSustainSec;
                         ctx.OverheatTempC = cpu ? cpuT : gpuT;
+                        ctx.OverheatSensor = cpu ? null : gpuSensor;
                         ctx.Overheat = cpu ? OverheatPart.Cpu : OverheatPart.Gpu;
-                        ctx.Log(StressAdvice.OverheatLog(ctx.Overheat, ctx.OverheatTempC));
+                        ctx.LogError(StressAdvice.OverheatLog(ctx.Overheat, ctx.OverheatTempC));
                         ctx.Abort = true;
                     }
                 }
@@ -292,11 +437,16 @@ namespace WinCrashDoctor.Stress
                 if (evs.Count == 0) return;
                 ctx.AddEvents(evs);
                 string prefix = Localizer.S("stress_runner.windows");
-                foreach (var e in evs) ctx.Log(prefix + e);
+                foreach (var e in evs)
+                {
+                    if (e.WarningOnly) ctx.Log(prefix + e);
+                    else ctx.LogError(prefix + e);
+                }
                 // Errors tied to what is being tested end the stage right away. Warning-only events (corrected WHEA,
-                // a disk event about another disk) are recorded and reported, but the stage keeps running.
-                if (evs.Any(e => !e.WarningOnly
-                              && (e.Kind == LiveEventKind.Whea
+                // a disk event about another disk) are recorded and reported, but the stage keeps running. The
+                // "monitoring only" stage never stops on its own: it records until the end.
+                if (!monitor && evs.Any(e => !e.WarningOnly
+                              && ((e.Kind == LiveEventKind.Whea && ctx.Settings.StopOnWhea)
                                   || (e.Kind == LiveEventKind.GpuDriver && gpuStage)
                                   || (e.Kind == LiveEventKind.Disk && kind == StressStageKind.Disk))))
                     ctx.Abort = true;
@@ -312,7 +462,11 @@ namespace WinCrashDoctor.Stress
                         case StressStageKind.GpuCompute: res = GpuStress.RunCompute(ctx); break;
                         case StressStageKind.Vram: res = GpuStress.RunVram(ctx); break;
                         case StressStageKind.Transient: res = GpuStress.RunTransient(ctx); break;
-                        case StressStageKind.Ram: res = RamStress.Run(ctx); break;
+                        case StressStageKind.Power: res = GpuStress.RunPower(ctx); break;
+                        case StressStageKind.Ram:
+                        case StressStageKind.CpuRam: res = RamStress.Run(ctx); break;
+                        case StressStageKind.Linpack: res = LinpackStress.Run(ctx); break;
+                        case StressStageKind.Monitor: res = MonitorStage.Run(ctx); break;
                         default: res = DiskStress.Run(ctx); break;
                     }
                 }
@@ -328,8 +482,9 @@ namespace WinCrashDoctor.Stress
         }
 
         /// <summary>
-        /// Thermal cutoff. CPU: 100 °C (Ryzen 7000/9000 run at 95 °C by design under load, Intel throttles at 100 °C).
-        /// GPU: 95 °C on the reported GPU temperature (NVIDIA / AMD edge sensor; not the hot spot). Held for 15 s.
+        /// Default thermal cutoffs (Settings › Stability test can change them). CPU: 100 °C (Ryzen 7000/9000 run at
+        /// 95 °C by design under load, Intel throttles at 100 °C). GPU: 95 °C on the reported GPU temperature (NVIDIA /
+        /// AMD edge sensor; the hot spot trips 15 °C higher). Held for 15 s.
         /// </summary>
         internal const double CpuCutoffC = 100, GpuCutoffC = 95;
         internal const int OverheatSustainSec = 15;
@@ -345,12 +500,21 @@ namespace WinCrashDoctor.Stress
             if (m == null) return null;
             if (Process.GetProcessesByName(Process.GetCurrentProcess().ProcessName).Length > 1) return null; // another instance may be testing
             var stages = (m.Done ?? new List<StressStageResult>()).ToList();
-            stages.Add(CrashedAfter(History.Local(m.StageStarted)) ? StressAdvice.Interrupted(m.Stage) : StressAdvice.Abandoned(m.Stage));
+            StressStageResult last = CrashedAfter(History.Local(m.StageStarted)) ? StressAdvice.Interrupted(m.Stage) : StressAdvice.Abandoned(m.Stage);
+            last.Variant = m.Variant;
+            if (m.LastSensors != null && m.LastSensors.Count > 0)
+            {
+                last.LastSensors = new List<string> { Localizer.Ref("stress_runner.last_sensors_at", History.Local(m.LastSensorsTime).ToString("HH:mm:ss", CultureInfo.InvariantCulture)) };
+                last.LastSensors.AddRange(m.LastSensors);
+            }
+            stages.Add(last);
             var rec = new StressRunRecord
             {
                 Time = History.Local(m.Started),
                 Plan = m.Plan,
                 PlanName = StressText.PlanName(m.Plan),
+                Level = m.Level,
+                SensorLog = m.SensorLog,
                 Completed = false,
                 Stages = stages
             };
@@ -364,7 +528,7 @@ namespace WinCrashDoctor.Stress
         {
             try
             {
-                string utc = t.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.000Z", System.Globalization.CultureInfo.InvariantCulture);
+                string utc = t.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.000Z", CultureInfo.InvariantCulture);
                 string xpath = "*[System[(EventID=41 or EventID=6008 or EventID=1001) and TimeCreated[@SystemTime >= '" + utc + "']]]";
                 using (var r = new System.Diagnostics.Eventing.Reader.EventLogReader(new System.Diagnostics.Eventing.Reader.EventLogQuery("System", System.Diagnostics.Eventing.Reader.PathType.LogName, xpath)))
                 {
@@ -393,6 +557,9 @@ namespace WinCrashDoctor.Stress
                 Cores = StressPlanner.PhysicalCores,
                 Threads = Environment.ProcessorCount,
                 Simd = CpuWork.SimdLabel,
+                Hybrid = Topology.HybridLabel,
+                L2Bytes = Topology.L2,
+                L3Bytes = Topology.HasL3 ? Topology.L3 : 0,
                 RamAvailBytes = Native.AvailablePhys(),
                 RamTotalBytes = Native.TotalPhys(),
                 Drive = StressPlanner.TestDrive,

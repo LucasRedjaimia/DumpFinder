@@ -81,6 +81,8 @@ namespace WinCrashDoctor
         private static string StressFile { get { return Path.Combine(Dir, "stress.json"); } }
         private static string StressMarkerFile { get { return Path.Combine(Dir, "stress_running.json"); } }
         private const int MaxStressRuns = 50;
+        private static string BenchFile { get { return Path.Combine(Dir, "bench.json"); } }
+        private const int MaxBench = 40;
 
         // ---------------- Scans
         public static List<ScanRecord> Scans()
@@ -210,6 +212,25 @@ namespace WinCrashDoctor
                 list.Add(r);
                 if (list.Count > MaxStressRuns) list = list.Skip(list.Count - MaxStressRuns).ToList();
                 Save(StressFile, list);
+            }
+        }
+
+        // ---------------- Benchmarks
+        public static List<BenchRecord> Benchmarks()
+        {
+            var list = Load<List<BenchRecord>>(BenchFile) ?? new List<BenchRecord>();
+            foreach (var b in list) b.Time = Local(b.Time);
+            return list.Where(b => b.Results != null).OrderByDescending(b => b.Time).ToList();
+        }
+
+        public static void AddBenchmark(BenchRecord r)
+        {
+            using (HistoryLock.Take())
+            {
+                var list = Load<List<BenchRecord>>(BenchFile) ?? new List<BenchRecord>();
+                list.Add(r);
+                if (list.Count > MaxBench) list = list.Skip(list.Count - MaxBench).ToList();
+                Save(BenchFile, list);
             }
         }
 

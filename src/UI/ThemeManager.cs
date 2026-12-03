@@ -105,6 +105,8 @@ namespace WinCrashDoctor
                 r["ChartGrid"]     = Hex("#232133");
                 r["ChartPower"]    = Hex("#A99CFF");
                 r["ChartTemp"]     = Hex("#F5B544");
+                r["ChartSeries3"]  = Hex("#4FD1A5");
+                r["ChartSeries4"]  = Hex("#FF7A9C");
             }
             else
             {
@@ -148,6 +150,8 @@ namespace WinCrashDoctor
                 r["ChartGrid"]     = Hex("#E5E2EF");
                 r["ChartPower"]    = Hex("#5B47F5");
                 r["ChartTemp"]     = Hex("#C27A00");
+                r["ChartSeries3"]  = Hex("#0E8A62");
+                r["ChartSeries4"]  = Hex("#C2185B");
             }
 
             ApplyTitleBarTheme(win, dark);
@@ -195,6 +199,7 @@ namespace WinCrashDoctor
 
             r["ChartBg"] = window; r["ChartGrid"] = SystemColors.GrayTextBrush;
             r["ChartPower"] = highlight; r["ChartTemp"] = link;
+            r["ChartSeries3"] = text; r["ChartSeries4"] = SystemColors.GrayTextBrush;
         }
 
         private static Brush Frozen(SolidColorBrush b) { b.Freeze(); return b; }

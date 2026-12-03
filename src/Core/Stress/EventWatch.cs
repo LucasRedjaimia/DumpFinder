@@ -37,9 +37,10 @@ namespace WinCrashDoctor.Stress
         private readonly object _seenLock = new object(); // timer callbacks may overlap
 
         private static readonly object DiskLock = new object();
-        private static List<int> _testDisks;
+        private static readonly Dictionary<string, List<int>> _testDisks = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+        private readonly string _drive;
 
-        public EventWatch(DateTime since) { _since = since; }
+        public EventWatch(DateTime since, string testDrive = null) { _since = since; _drive = StressPlanner.DriveOf(testDrive); }
 
 
         /// <summary>
@@ -83,7 +84,7 @@ namespace WinCrashDoctor.Stress
                                 ev.Note = Localizer.S("event_watch.corrected");
                             }
                             else if (kind == LiveEventKind.Disk)
-                                QualifyDisk(rec, provider, ev);
+                                QualifyDisk(rec, provider, ev, _drive);
                             found.Add(ev);
                         }
                     }
@@ -98,7 +99,7 @@ namespace WinCrashDoctor.Stress
         /// from the event data ("\Device\HarddiskN\…", or the volume letter for Ntfs 55). When it cannot be told,
         /// disk 7 / 11 / 153 (often a USB stick or card reader) become warnings; controller events keep failing.
         /// </summary>
-        private static void QualifyDisk(EventRecord rec, string provider, LiveEvent ev)
+        private static void QualifyDisk(EventRecord rec, string provider, LiveEvent ev, string drive)
         {
             bool? onTestDisk = null;
             try
@@ -115,11 +116,11 @@ namespace WinCrashDoctor.Stress
                     }
                 Match m = Regex.Match(sb.ToString(), @"\\Device\\Harddisk(\d+)\\", RegexOptions.IgnoreCase);
                 int disk;
-                List<int> test = TestDisks();
+                List<int> test = TestDisks(drive);
                 if (m.Success && test.Count > 0 && int.TryParse(m.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out disk))
                     onTestDisk = test.Contains(disk);
                 else if (volume != null)
-                    onTestDisk = string.Equals(volume, StressPlanner.TestDrive, StringComparison.OrdinalIgnoreCase);
+                    onTestDisk = string.Equals(volume, drive, StringComparison.OrdinalIgnoreCase);
             }
             catch (Exception ex) { Log.Warn(ex); }
 
@@ -139,12 +140,13 @@ namespace WinCrashDoctor.Stress
         }
 
         /// <summary>Physical disk numbers behind the test drive (computed once; empty when unknown).</summary>
-        private static List<int> TestDisks()
+        private static List<int> TestDisks(string drive)
         {
             lock (DiskLock)
             {
-                if (_testDisks == null) _testDisks = Native.VolumeDiskNumbers(StressPlanner.TestDrive);
-                return _testDisks;
+                List<int> l;
+                if (!_testDisks.TryGetValue(drive, out l)) { l = Native.VolumeDiskNumbers(drive); _testDisks[drive] = l; }
+                return l;
             }
         }
 
