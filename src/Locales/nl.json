@@ -1639,5 +1639,19 @@
   "sysinfo.warning": "waarschuwing",
   "sysinfo.windows": "Windows",
   "sysinfo.yes": "Ja",
-  "stress_text.kb": "KB"
+  "stress_text.kb": "KB",
+  "stress.cat_cpu": "Processor",
+  "stress.cat_memory": "Geheugen",
+  "stress.cat_gpu": "Videokaart",
+  "stress.cat_other": "Opslag en bewaking",
+  "stress.tile_custom": "{0} test(s)",
+  "stress.side_settings": "Instellingen",
+  "stress.side_live": "Live",
+  "stress.view_chart": "Grafiek",
+  "stress.view_results": "Resultaten",
+  "stress.g_cpu_power": "CPU-vermogen",
+  "stress.g_cpu_load": "CPU-belasting",
+  "stress.g_gpu_load": "GPU-belasting",
+  "stress.g_need_full": "Vereist alle sensoren (PawnIO)",
+  "stress.chart_waiting": "De grafiek vult zich tijdens een test."
 }

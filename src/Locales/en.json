@@ -1639,5 +1639,19 @@
   "sysinfo.warning": "warning",
   "sysinfo.windows": "Windows",
   "sysinfo.yes": "Yes",
-  "stress_text.kb": "KB"
+  "stress_text.kb": "KB",
+  "stress.cat_cpu": "Processor",
+  "stress.cat_memory": "Memory",
+  "stress.cat_gpu": "Graphics card",
+  "stress.cat_other": "Storage and monitoring",
+  "stress.tile_custom": "{0} test(s)",
+  "stress.side_settings": "Settings",
+  "stress.side_live": "Live",
+  "stress.view_chart": "Chart",
+  "stress.view_results": "Results",
+  "stress.g_cpu_power": "CPU power",
+  "stress.g_cpu_load": "CPU load",
+  "stress.g_gpu_load": "GPU load",
+  "stress.g_need_full": "Needs all sensors (PawnIO)",
+  "stress.chart_waiting": "The chart fills in while a test runs."
 }

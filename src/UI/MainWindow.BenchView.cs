@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using WinCrashDoctor.Stress;
 
 namespace WinCrashDoctor
@@ -201,8 +202,8 @@ namespace WinCrashDoctor
             List<BenchRecord> older = history.Where(h => h.Time < cur.Time.AddSeconds(-1)).ToList();
 
             var grid = new Grid();
-            string[] heads = { Localizer.S("bench.col_test"), Localizer.S("bench.col_result"), Localizer.S("bench.col_previous"), Localizer.S("bench.col_best") };
-            double[] widths = { 2.2, 1.2, 1.4, 1.2 };
+            string[] heads = { Localizer.S("bench.col_test"), Localizer.S("bench.col_result"), "", Localizer.S("bench.col_previous"), Localizer.S("bench.col_best") };
+            double[] widths = { 2.0, 1.15, 1.1, 1.4, 1.15 };
             foreach (double w in widths) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w, GridUnitType.Star) });
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             for (int c = 0; c < heads.Length; c++)
@@ -220,7 +221,7 @@ namespace WinCrashDoctor
                     grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
                     var sec = ResFg(new TextBlock { Text = Localizer.S(KindKey(r.Kind)), FontSize = 12.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 4) }, "AccentText");
                     Grid.SetRow(sec, grid.RowDefinitions.Count - 1);
-                    Grid.SetColumnSpan(sec, 4);
+                    Grid.SetColumnSpan(sec, 5);
                     grid.Children.Add(sec);
                 }
                 grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -230,15 +231,17 @@ namespace WinCrashDoctor
                                           .OrderBy(x => r.LowerIsBetter ? x.Value : -x.Value).FirstOrDefault();
                 AddBenchCell(grid, row, 0, BenchName(r.Id), "TextPrimary", false);
                 AddBenchCell(grid, row, 1, BenchValue(r), "TextPrimary", true);
+                if (best != null && best.Value > 0 && r.Value > 0)
+                    AddBenchBar(grid, row, r.LowerIsBetter ? best.Value / r.Value : r.Value / best.Value);
                 if (prev != null && prev.Value > 0)
                 {
                     double delta = (r.Value - prev.Value) / prev.Value * 100.0;
                     bool better = r.LowerIsBetter ? delta < 0 : delta > 0;
                     string tone = Math.Abs(delta) < 2 ? "TextMuted" : (better ? "SuccessFg" : "DangerFg");
-                    AddBenchCell(grid, row, 2, BenchValue(prev) + "  " + (delta >= 0 ? "+" : "") + delta.ToString("0.0", Localizer.Culture) + " %", tone, true);
+                    AddBenchCell(grid, row, 3, BenchValue(prev) + "  " + (delta >= 0 ? "+" : "") + delta.ToString("0.0", Localizer.Culture) + " %", tone, true);
                 }
-                else AddBenchCell(grid, row, 2, "—", "TextMuted", false);
-                AddBenchCell(grid, row, 3, best != null ? BenchValue(best) : "—", best != null && Math.Abs(best.Value - r.Value) < 1e-9 ? "SuccessFg" : "TextSecondary", true);
+                else AddBenchCell(grid, row, 3, "—", "TextMuted", false);
+                AddBenchCell(grid, row, 4, best != null ? BenchValue(best) : "—", best != null && Math.Abs(best.Value - r.Value) < 1e-9 ? "SuccessFg" : "TextSecondary", true);
             }
             _benchResultsPanel.Children.Add(grid);
             if (!string.IsNullOrEmpty(cur.Cpu))
@@ -255,6 +258,23 @@ namespace WinCrashDoctor
                 case BenchKind.Latency: return "bench.kind_latency";
                 default: return "bench.kind_storage";
             }
+        }
+
+        /// <summary>Gradient bar: this result as a share of the best one on this PC.</summary>
+        private void AddBenchBar(Grid g, int row, double ratio)
+        {
+            ratio = Math.Max(0.03, Math.Min(1, ratio));
+            var track = ResBg(new Border { Height = 6, CornerRadius = new CornerRadius(3), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0) }, "BgSubtle");
+            var inner = new Grid();
+            inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio, GridUnitType.Star) });
+            inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - ratio + 1e-6, GridUnitType.Star) });
+            var fill = new LinearGradientBrush(ArcGauge.ColorOf(GetBrush("ChartPower"), Colors.SlateBlue), ArcGauge.ColorOf(GetBrush("ChartSeries4"), Colors.Coral), 0);
+            fill.Freeze();
+            inner.Children.Add(new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = fill });
+            track.Child = inner;
+            Grid.SetRow(track, row);
+            Grid.SetColumn(track, 2);
+            g.Children.Add(track);
         }
 
         private void AddBenchCell(Grid g, int row, int col, string text, string fg, bool mono)

@@ -1639,5 +1639,19 @@
   "sysinfo.warning": "ostrzeżenie",
   "sysinfo.windows": "Windows",
   "sysinfo.yes": "Tak",
-  "stress_text.kb": "KB"
+  "stress_text.kb": "KB",
+  "stress.cat_cpu": "Procesor",
+  "stress.cat_memory": "Pamięć",
+  "stress.cat_gpu": "Karta graficzna",
+  "stress.cat_other": "Dysk i monitorowanie",
+  "stress.tile_custom": "Testy: {0}",
+  "stress.side_settings": "Ustawienia",
+  "stress.side_live": "Na żywo",
+  "stress.view_chart": "Wykres",
+  "stress.view_results": "Wyniki",
+  "stress.g_cpu_power": "Moc CPU",
+  "stress.g_cpu_load": "Obciążenie CPU",
+  "stress.g_gpu_load": "Obciążenie GPU",
+  "stress.g_need_full": "Wymaga wszystkich czujników (PawnIO)",
+  "stress.chart_waiting": "Wykres wypełnia się podczas testu."
 }

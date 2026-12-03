@@ -1639,5 +1639,19 @@
   "sysinfo.warning": "警告",
   "sysinfo.windows": "Windows",
   "sysinfo.yes": "はい",
-  "stress_text.kb": "KB"
+  "stress_text.kb": "KB",
+  "stress.cat_cpu": "プロセッサー",
+  "stress.cat_memory": "メモリ",
+  "stress.cat_gpu": "グラフィックス カード",
+  "stress.cat_other": "ストレージと監視",
+  "stress.tile_custom": "{0} 件のテスト",
+  "stress.side_settings": "設定",
+  "stress.side_live": "ライブ",
+  "stress.view_chart": "グラフ",
+  "stress.view_results": "結果",
+  "stress.g_cpu_power": "CPU 電力",
+  "stress.g_cpu_load": "CPU 負荷",
+  "stress.g_gpu_load": "GPU 負荷",
+  "stress.g_need_full": "全センサーが必要 (PawnIO)",
+  "stress.chart_waiting": "グラフはテスト中に描画されます。"
 }

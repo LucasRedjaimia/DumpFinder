@@ -6,15 +6,14 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
-using System.Windows.Shapes;
 using WinCrashDoctor.Stress;
 
 namespace WinCrashDoctor
 {
     /// <summary>
-    /// Hardware › Stability test. Four views: Tests (suites, certificates, single tests with their options, custom
-    /// schedules — every test checks its own results), Benchmarks, Monitoring (every sensor, min / max / average,
-    /// graph) and System information.
+    /// Hardware › Stability test. Four views: Tests (a catalog of tests on the left, a dashboard on the right: the
+    /// selected test with its progress, live gauges, a chart or the results, and its settings / live log), Benchmarks,
+    /// Monitoring (every sensor, min / max / average, graph) and System information.
     /// </summary>
     public partial class MainWindow
     {
@@ -26,29 +25,47 @@ namespace WinCrashDoctor
         private int _stressLastLogSec = -100;
         private bool _stressErrorSoundPlayed;
         private StressCapabilities _stressCaps;
-        private readonly List<StressPlanKind?> _stressPlanItems = new List<StressPlanKind?>();
 
+        // Catalog (left rail)
+        private StackPanel _stressRail;
+        private readonly Dictionary<StressPlanKind, ClickableCard> _stressTiles = new Dictionary<StressPlanKind, ClickableCard>();
+
+        // Hero
         private TextBlock _lblStressTitle, _lblStressSub;
-        private TextBlock _lblStressPlanCaption, _lblStressPlanHint, _lblStressCapsCaption, _lblStressCaps, _lblStressLast;
-        private ComboBox _cbStressPlan;
+        private TextBlock _stressHeroIcon, _lblStressPlanHint, _lblStressLast;
+        private TextBlock _lblStressPhase, _lblStressStatus, _lblStressTimer, _lblStressPercent;
+        private ScoreRing _stressRing;
+        private WrapPanel _stressSteps;
+        private Button _btnStartStress, _btnStopStress;
+
+        // Settings side panel
+        private TextBlock _lblStressCapsCaption, _lblStressCaps;
+        private StackPanel _stressStageList;
         private StackPanel _stressDurationRow;
         private TextBlock _lblStressDuration, _valStressDuration;
         private Slider _slStressDuration;
         private CheckBox _chkStressCpuTemp;
         private TextBlock _lblStressCpuTempHint;
-        private Button _btnStartStress, _btnStopStress;
+        private Expander _expStressSafety, _expStressPc;
 
-        private TextBlock _lblStressPhase, _lblStressStatus, _lblStressTimer;
-        private ProgressBar _pbStress;
-        private WrapPanel _stressSteps;
+        // Live side panel
         private readonly TextBlock[] _stTileTitles = new TextBlock[4];
         private readonly TextBlock[] _stTileVals = new TextBlock[4];
         private readonly TextBlock[] _stTileSubs = new TextBlock[4];
-        private Border _stressChartCard, _stressResultsCard;
-        private TextBlock _lblStressLegend;
-        private Canvas _stressCanvas;
-        private StackPanel _stressResultsPanel;
         private TextBox _txtStressLog;
+
+        // Main panel: chart or results; side panel: settings or live
+        private Border _stressChartCard, _stressResultsCard;
+        private FrameworkElement _stressSettingsPane, _stressLivePane;
+        private Button _btnStressViewChart, _btnStressViewResults, _btnStressSideSettings, _btnStressSideLive;
+        private TextBlock _lblStressLegend;
+        private AreaChart _stressChart;
+        private StackPanel _stressResultsPanel;
+
+        // Live gauges (Tests view and Monitoring view)
+        private GaugeCard[] _stressGauges, _monitorGauges;
+        private SensorHub.Lease _gaugeLease;
+        private int _gaugePending;
 
         // Views of the page
         private readonly Button[] _stressTabBtns = new Button[4];
@@ -67,6 +84,55 @@ namespace WinCrashDoctor
             StressSettings.Save(StressCfg);
         }
 
+        // ==================== Plan catalog ====================
+        private struct PlanTile
+        {
+            public StressPlanKind Kind;
+            public string Glyph;
+            public PlanTile(StressPlanKind k, string g) { Kind = k; Glyph = g; }
+        }
+
+        private static string PlanGlyph(StressPlanKind k)
+        {
+            foreach (var g in StressCatalog) foreach (PlanTile t in g.Value) if (t.Kind == k) return t.Glyph;
+            return "";
+        }
+
+        /// <summary>Sections of the catalog: localization key of the header, then its tests.</summary>
+        private static readonly KeyValuePair<string, PlanTile[]>[] StressCatalog =
+        {
+            new KeyValuePair<string, PlanTile[]>("stress.group_suites", new[]
+            {
+                new PlanTile(StressPlanKind.Quick, ""), new PlanTile(StressPlanKind.Thorough, "")
+            }),
+            new KeyValuePair<string, PlanTile[]>("stress.group_certificates", new[]
+            {
+                new PlanTile(StressPlanKind.CertSystem, ""), new PlanTile(StressPlanKind.CertSystemNoGpu, ""),
+                new PlanTile(StressPlanKind.CertCpu, ""), new PlanTile(StressPlanKind.CertMemory, ""), new PlanTile(StressPlanKind.CertGpu, "")
+            }),
+            new KeyValuePair<string, PlanTile[]>("stress.cat_cpu", new[]
+            {
+                new PlanTile(StressPlanKind.CpuAllCore, ""), new PlanTile(StressPlanKind.CpuPerCore, ""), new PlanTile(StressPlanKind.Linpack, "")
+            }),
+            new KeyValuePair<string, PlanTile[]>("stress.cat_memory", new[]
+            {
+                new PlanTile(StressPlanKind.Ram, ""), new PlanTile(StressPlanKind.CpuRam, "")
+            }),
+            new KeyValuePair<string, PlanTile[]>("stress.cat_gpu", new[]
+            {
+                new PlanTile(StressPlanKind.GpuCompute, ""), new PlanTile(StressPlanKind.Vram, ""),
+                new PlanTile(StressPlanKind.Power, ""), new PlanTile(StressPlanKind.Transient, "")
+            }),
+            new KeyValuePair<string, PlanTile[]>("stress.cat_other", new[]
+            {
+                new PlanTile(StressPlanKind.Disk, ""), new PlanTile(StressPlanKind.Monitor, "")
+            }),
+            new KeyValuePair<string, PlanTile[]>("stress.group_custom", new[]
+            {
+                new PlanTile(StressPlanKind.Custom, "")
+            })
+        };
+
         // ==================== BUILD ====================
         private void BuildStressPage()
         {
@@ -82,27 +148,32 @@ namespace WinCrashDoctor
             hdr.Children.Add(_lblStressSub);
             _pageStress.Children.Add(hdr);
 
-            var tabs = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
+            // Segmented control for the four views
+            var seg = ResBorder(ResBg(new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(3), Margin = new Thickness(0, 0, 0, 12), HorizontalAlignment = HorizontalAlignment.Left }, "BgCard"), "BorderCard");
+            var tabs = new StackPanel { Orientation = Orientation.Horizontal };
+            string[] glyphs = { "", "", "", "" };
             for (int i = 0; i < 4; i++)
             {
                 int view = i;
-                Button b = CreateFlatButton("", "BgCard", "TextSecondary", "BorderCard", new Thickness(12, 5, 12, 5), 12);
-                b.Margin = new Thickness(0, 0, 6, 0);
+                Button b = CreateFlatButton("", "BgCard", "TextSecondary", "BgCard", new Thickness(14, 6, 14, 6), 12.5);
+                b.Margin = new Thickness(i == 0 ? 0 : 2, 0, 0, 0);
                 b.Click += (s, e) => SwitchStressView(view);
+                b.Tag = glyphs[i];
                 _stressTabBtns[i] = b;
                 tabs.Children.Add(b);
             }
-            Grid.SetRow(tabs, 1);
-            _pageStress.Children.Add(tabs);
+            seg.Child = tabs;
+            Grid.SetRow(seg, 1);
+            _pageStress.Children.Add(seg);
 
             var body = new Grid();
-            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(330) });
-            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(262) });
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
             body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            body.Children.Add(BuildStressConfigCard());
-            var right = BuildStressLiveArea();
-            Grid.SetColumn(right, 2);
-            body.Children.Add(right);
+            body.Children.Add(BuildStressRail());
+            var dash = BuildStressDashboard();
+            Grid.SetColumn(dash, 2);
+            body.Children.Add(dash);
 
             _stressViews[StressViewTests] = body;
             _stressViews[StressViewBench] = BuildBenchView();
@@ -125,16 +196,25 @@ namespace WinCrashDoctor
             for (int i = 0; i < 4; i++)
             {
                 _stressViews[i].Visibility = i == view ? Visibility.Visible : Visibility.Collapsed;
-                StyleTogglePill(_stressTabBtns[i], i == view);
+                StyleSegment(_stressTabBtns[i], i == view);
             }
             OnStressViewVisibility();
         }
 
-        /// <summary>Starts / stops the live readers of the views that need them (monitoring, system info).</summary>
+        /// <summary>Segmented-control button: filled accent when active, flat otherwise.</summary>
+        private void StyleSegment(Button b, bool active)
+        {
+            b.SetResourceReference(Button.BackgroundProperty, active ? "Accent" : "BgCard");
+            b.SetResourceReference(Button.ForegroundProperty, active ? "OnAccent" : "TextSecondary");
+            b.SetResourceReference(Button.BorderBrushProperty, active ? "Accent" : "BgCard");
+        }
+
+        /// <summary>Starts / stops the live readers of the views that need them.</summary>
         private void OnStressViewVisibility()
         {
             bool shown = _pageStress != null && _pageStress.IsVisible;
             SetMonitorActive(shown && _stressView == StressViewMonitor);
+            SetGaugesActive(shown && (_stressView == StressViewTests || _stressView == StressViewMonitor));
             if (shown && _stressView == StressViewSys) EnsureSysInfo();
             if (shown && _stressView == StressViewBench) RenderBenchResults();
         }
@@ -143,45 +223,331 @@ namespace WinCrashDoctor
         {
             return ResBorder(ResBg(new Border
             {
-                CornerRadius = new CornerRadius(12),
+                CornerRadius = new CornerRadius(14),
                 BorderThickness = new Thickness(1),
                 Padding = padding,
                 Margin = margin
             }, "BgCard"), "BorderCard");
         }
 
-        private UIElement BuildStressConfigCard()
+        /// <summary>Round icon badge (soft accent background, accent glyph).</summary>
+        private Border IconBadge(string glyph, double size, double glyphSize, out TextBlock icon)
         {
-            Border card = StressCard(new Thickness(0), new Thickness(18, 16, 18, 16));
-            var layout = new Grid();
-            layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var b = ResBg(new Border { Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), VerticalAlignment = VerticalAlignment.Center }, "AccentSoftBg");
+            icon = ResFg(Ds.Icon(glyph, glyphSize), "AccentText");
+            icon.HorizontalAlignment = HorizontalAlignment.Center;
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            b.Child = icon;
+            return b;
+        }
 
-            var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 0, 4, 0) };
-            var stack = new StackPanel();
+        /// <summary>Small pill toggle used in panel headers (Chart / Results, Settings / Live).</summary>
+        private Button PanelPill(Action click)
+        {
+            Button b = CreateFlatButton("", "BgSubtle", "TextSecondary", "BgSubtle", new Thickness(10, 3, 10, 3), 11.5);
+            b.Margin = new Thickness(4, 0, 0, 0);
+            b.Click += (s, e) => click();
+            return b;
+        }
 
-            _lblStressPlanCaption = ResFg(new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) }, "TextSecondary");
-            stack.Children.Add(_lblStressPlanCaption);
+        private void StylePill(Button b, bool active)
+        {
+            b.SetResourceReference(Button.BackgroundProperty, active ? "AccentSoftBg" : "BgSubtle");
+            b.SetResourceReference(Button.ForegroundProperty, active ? "AccentText" : "TextSecondary");
+            b.SetResourceReference(Button.BorderBrushProperty, active ? "AccentSoftBg" : "BgSubtle");
+        }
 
-            _cbStressPlan = new ComboBox { Margin = new Thickness(0, 0, 0, 8), MaxDropDownHeight = 520 };
-            A11y.LabelFor(_cbStressPlan, _lblStressPlanCaption);
-            _cbStressPlan.SelectionChanged += (s, e) =>
+        // ---------------- Left rail: the test catalog
+        private UIElement BuildStressRail()
+        {
+            Border card = StressCard(new Thickness(0), new Thickness(8, 10, 6, 10));
+            _stressRail = new StackPanel { Margin = new Thickness(0, 0, 4, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(_stressRail, "Tests");
+            card.Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _stressRail };
+            return card;
+        }
+
+        private void FillStressRail()
+        {
+            _stressRail.Children.Clear();
+            _stressTiles.Clear();
+            bool first = true;
+            foreach (var section in StressCatalog)
             {
-                if (_suppressDropdownEvents || _cbStressPlan.SelectedIndex < 0) return;
-                StressPlanKind? k = StressPlanAt(_cbStressPlan.SelectedIndex);
-                if (!k.HasValue) return;
-                _stressPlan = k.Value;
-                StressCfg.LastPlan = k.Value;
-                SaveStressCfg();
-                BuildStressOptions();
-                UpdateStressPlanHint();
+                _stressRail.Children.Add(ResFg(new TextBlock
+                {
+                    Text = Localizer.S(section.Key),
+                    FontSize = 11, FontWeight = FontWeights.SemiBold,
+                    Margin = new Thickness(8, first ? 2 : 14, 0, 4)
+                }, "TextMuted"));
+                first = false;
+                foreach (PlanTile t in section.Value) _stressRail.Children.Add(BuildPlanTile(t));
+            }
+            HighlightStressTile();
+        }
+
+        private string PlanTileSub(StressPlanKind k)
+        {
+            if (StressPlanner.IsSuite(k))
+                return "≈ " + FormatStressDuration(Math.Round(StressPlanner.Build(k, 10, StressCfg).TotalSec / 300.0) * 300)
+                       + (k == StressPlanKind.Thorough ? Localizer.S("stress.overnight") : "");
+            if (StressPlanner.IsCertificate(k))
+                return FormatStressDuration(StressPlanner.CertMinutes(k, CertLevel.Bronze) * 60) + " – " + FormatStressDuration(StressPlanner.CertMinutes(k, CertLevel.Platinum) * 60);
+            if (k == StressPlanKind.Custom)
+                return Localizer.F("stress.tile_custom", StressCfg.Custom.Count);
+            return null;
+        }
+
+        private UIElement BuildPlanTile(PlanTile t)
+        {
+            var tile = new ClickableCard
+            {
+                CornerRadius = new CornerRadius(10),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(8, 6, 8, 6),
+                Margin = new Thickness(0, 1, 0, 1)
             };
-            stack.Children.Add(_cbStressPlan);
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(32) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            TextBlock icon;
+            Border badge = IconBadge(t.Glyph, 30, 15, out icon);
+            g.Children.Add(badge);
+            var text = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            text.Children.Add(ResFg(new TextBlock { Text = StressText.PlanName(t.Kind), FontSize = 12.5, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis }, "TextPrimary"));
+            string sub = PlanTileSub(t.Kind);
+            if (!string.IsNullOrEmpty(sub))
+                text.Children.Add(ResFg(new TextBlock { Text = sub, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis }, "TextMuted"));
+            Grid.SetColumn(text, 1);
+            g.Children.Add(text);
+            tile.Child = g;
+            tile.ToolTip = StressText.PlanName(t.Kind);
+            StressPlanKind kind = t.Kind;
+            tile.Activated += () =>
+            {
+                if (_stressRunner.IsRunning || _benchRunning) return;
+                SelectStressPlan(kind);
+                SetStressSide(false);
+            };
+            tile.MouseEnter += (s, e) => { if (kind != _stressPlan) tile.SetResourceReference(Border.BackgroundProperty, "BgSubtle"); };
+            tile.MouseLeave += (s, e) => HighlightStressTile();
+            _stressTiles[kind] = tile;
+            return tile;
+        }
 
-            _lblStressPlanHint = ResFg(new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12), LineHeight = 17 }, "TextMuted");
-            stack.Children.Add(_lblStressPlanHint);
+        private void HighlightStressTile()
+        {
+            foreach (var kv in _stressTiles)
+            {
+                bool on = kv.Key == _stressPlan;
+                kv.Value.SetResourceReference(Border.BackgroundProperty, on ? "AccentSoftBg" : "BgCard");
+                kv.Value.SetResourceReference(Border.BorderBrushProperty, on ? "Accent" : "BgCard");
+                kv.Value.Opacity = _stressRunner.IsRunning && !on ? 0.55 : 1;
+            }
+        }
 
-            _stressDurationRow = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+        /// <summary>The selected test (true once a plan tile is selected in the catalog).</summary>
+        private bool IsStressPlanShown(StressPlanKind k) { return _stressPlan == k && _stressTiles.ContainsKey(k); }
+
+        private int StressPlanIndex(StressPlanKind k) { return _stressTiles.ContainsKey(k) ? (int)k : -1; }
+
+        /// <summary>Selects a plan in the catalog and rebuilds its options and description.</summary>
+        private void SelectStressPlan(StressPlanKind k)
+        {
+            _stressPlan = k;
+            StressCfg.LastPlan = k;
+            SaveStressCfg();
+            HighlightStressTile();
+            BuildStressOptions();
+            UpdateStressPlanHint();
+        }
+
+        // ---------------- Right: the dashboard
+        private Grid BuildStressDashboard()
+        {
+            var dash = new Grid();
+            dash.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            dash.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            dash.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 240 });
+
+            dash.Children.Add(BuildStressHero());
+
+            var gauges = BuildGaugeRow(out _stressGauges);
+            gauges.Margin = new Thickness(0, 12, 0, 12);
+            Grid.SetRow(gauges, 1);
+            dash.Children.Add(gauges);
+
+            var main = new Grid();
+            main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+            main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(318) });
+            Grid.SetRow(main, 2);
+            dash.Children.Add(main);
+
+            // Chart / results
+            var left = new Grid();
+            _stressChartCard = StressCard(new Thickness(0), new Thickness(16, 12, 16, 12));
+            var cg = new Grid();
+            cg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            cg.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            _btnStressViewChart = PanelPill(() => SetStressMain(false));
+            _btnStressViewResults = PanelPill(() => SetStressMain(true));
+            cg.Children.Add(PanelHeader(out _lblStressLegend, _btnStressViewChart, _btnStressViewResults));
+            _stressChart = new AreaChart { Capacity = 180, Margin = new Thickness(0, 8, 0, 0) };
+            _stressChart.SetResourceReference(AreaChart.GridBrushProperty, "ChartGrid");
+            Grid.SetRow(_stressChart, 1);
+            cg.Children.Add(_stressChart);
+            _stressChartCard.Child = cg;
+            left.Children.Add(_stressChartCard);
+
+            _stressResultsCard = StressCard(new Thickness(0), new Thickness(16, 12, 10, 12));
+            _stressResultsCard.Visibility = Visibility.Collapsed;
+            var rg = new Grid();
+            rg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            rg.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            Button rChart = PanelPill(() => SetStressMain(false)), rRes = PanelPill(() => SetStressMain(true));
+            TextBlock rTitle;
+            rg.Children.Add(PanelHeader(out rTitle, rChart, rRes));
+            rTitle.Tag = "results";
+            _stressResultsPanel = new StackPanel { Margin = new Thickness(0, 4, 6, 0) };
+            var rsv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _stressResultsPanel };
+            Grid.SetRow(rsv, 1);
+            rg.Children.Add(rsv);
+            _stressResultsCard.Child = rg;
+            _stressResultsCard.Tag = new object[] { rTitle, rChart, rRes };
+            left.Children.Add(_stressResultsCard);
+            main.Children.Add(left);
+
+            // Settings / live
+            Border side = StressCard(new Thickness(0), new Thickness(14, 12, 10, 12));
+            var sg = new Grid();
+            sg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            sg.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            _btnStressSideSettings = PanelPill(() => SetStressSide(false));
+            _btnStressSideLive = PanelPill(() => SetStressSide(true));
+            var sideHead = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
+            _btnStressSideSettings.Margin = new Thickness(0);
+            sideHead.Children.Add(_btnStressSideSettings);
+            sideHead.Children.Add(_btnStressSideLive);
+            sg.Children.Add(sideHead);
+            _stressSettingsPane = BuildStressSettingsPane();
+            _stressLivePane = BuildStressLivePane();
+            Grid.SetRow(_stressSettingsPane, 1);
+            Grid.SetRow(_stressLivePane, 1);
+            sg.Children.Add(_stressSettingsPane);
+            sg.Children.Add(_stressLivePane);
+            side.Child = sg;
+            Grid.SetColumn(side, 2);
+            main.Children.Add(side);
+            SetStressSide(false);
+            return dash;
+        }
+
+        private Grid PanelHeader(out TextBlock title, Button a, Button b)
+        {
+            var h = new Grid();
+            h.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            h.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            title = ResFg(new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 8, 0) }, "TextSecondary");
+            h.Children.Add(title);
+            var pills = new StackPanel { Orientation = Orientation.Horizontal };
+            pills.Children.Add(a);
+            pills.Children.Add(b);
+            Grid.SetColumn(pills, 1);
+            h.Children.Add(pills);
+            return h;
+        }
+
+        private bool _stressShowResults, _stressShowLive;
+
+        private void SetStressMain(bool results)
+        {
+            _stressShowResults = results && _stressShownRecord != null;
+            _stressChartCard.Visibility = _stressShowResults ? Visibility.Collapsed : Visibility.Visible;
+            _stressResultsCard.Visibility = _stressShowResults ? Visibility.Visible : Visibility.Collapsed;
+            StylePill(_btnStressViewChart, !_stressShowResults);
+            StylePill(_btnStressViewResults, _stressShowResults);
+            var parts = _stressResultsCard.Tag as object[];
+            if (parts != null) { StylePill((Button)parts[1], !_stressShowResults); StylePill((Button)parts[2], _stressShowResults); }
+            _btnStressViewResults.IsEnabled = _stressShownRecord != null;
+        }
+
+        private void SetStressSide(bool live)
+        {
+            _stressShowLive = live;
+            _stressSettingsPane.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
+            _stressLivePane.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
+            StylePill(_btnStressSideSettings, !live);
+            StylePill(_btnStressSideLive, live);
+        }
+
+        private UIElement BuildStressHero()
+        {
+            Border hero = StressCard(new Thickness(0), new Thickness(18, 14, 18, 14));
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            Border badge = IconBadge("", 52, 24, out _stressHeroIcon);
+            badge.VerticalAlignment = VerticalAlignment.Top;
+            g.Children.Add(badge);
+
+            var text = new StackPanel { Margin = new Thickness(14, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
+            _lblStressPhase = ResFg(new TextBlock { FontSize = 18, FontWeight = FontWeights.SemiBold, FontFamily = Ds.DisplayFont, TextTrimming = TextTrimming.CharacterEllipsis }, "TextPrimary");
+            text.Children.Add(_lblStressPhase);
+            _lblStressPlanHint = ResFg(new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxHeight = 52, TextTrimming = TextTrimming.WordEllipsis, Margin = new Thickness(0, 3, 0, 0), LineHeight = 17 }, "TextSecondary");
+            text.Children.Add(_lblStressPlanHint);
+            _lblStressStatus = ResFg(new TextBlock { FontSize = 12, Margin = new Thickness(0, 3, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis }, "AccentText");
+            text.Children.Add(_lblStressStatus);
+            _stressSteps = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+            text.Children.Add(_stressSteps);
+            Grid.SetColumn(text, 1);
+            g.Children.Add(text);
+
+            // Progress ring
+            var ring = new Grid { Width = 94, Height = 94, Margin = new Thickness(0, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center };
+            _stressRing = new ScoreRing { StrokeWidth = 7 };
+            _stressRing.SetResourceReference(ScoreRing.TrackBrushProperty, "BgSubtle");
+            _stressRing.SetResourceReference(ScoreRing.FillBrushProperty, "Accent");
+            ring.Children.Add(_stressRing);
+            var rt = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            _lblStressPercent = ResFg(new TextBlock { FontSize = 17, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, Text = "0 %" }, "TextPrimary");
+            _lblStressTimer = ResFg(new TextBlock { FontSize = 10, FontFamily = Ds.MonoFont, HorizontalAlignment = HorizontalAlignment.Center }, "TextMuted");
+            rt.Children.Add(_lblStressPercent);
+            rt.Children.Add(_lblStressTimer);
+            ring.Children.Add(rt);
+            Grid.SetColumn(ring, 2);
+            g.Children.Add(ring);
+
+            var btns = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Width = 150 };
+            _btnStartStress = CreateFlatButton("", "Accent", "OnAccent", "Accent", new Thickness(14, 10, 14, 10), 13.5);
+            _btnStartStress.Click += async (s, e) => await StartStressRun();
+            btns.Children.Add(_btnStartStress);
+            _btnStopStress = CreateFlatButton("", "BgSubtle", "TextPrimary", "BorderCard", new Thickness(12, 7, 12, 7), 12.5);
+            _btnStopStress.Margin = new Thickness(0, 6, 0, 0);
+            _btnStopStress.IsEnabled = false;
+            _btnStopStress.Click += (s, e) =>
+            {
+                _stressRunner.RequestStop();
+                _btnStopStress.IsEnabled = false;
+                _lblStressStatus.Text = Localizer.S("main_window.stopping");
+            };
+            btns.Children.Add(_btnStopStress);
+            _lblStressLast = ResFg(new TextBlock { FontSize = 10.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0), TextAlignment = TextAlignment.Center, MaxHeight = 30, TextTrimming = TextTrimming.CharacterEllipsis }, "TextMuted");
+            btns.Children.Add(_lblStressLast);
+            Grid.SetColumn(btns, 3);
+            g.Children.Add(btns);
+            hero.Child = g;
+            return hero;
+        }
+
+        private FrameworkElement BuildStressSettingsPane()
+        {
+            var stack = new StackPanel { Margin = new Thickness(0, 10, 4, 0) };
+
+            _stressDurationRow = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
             var row = new Grid();
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -197,206 +563,186 @@ namespace WinCrashDoctor
             _stressDurationRow.Children.Add(_slStressDuration);
             stack.Children.Add(_stressDurationRow);
 
-            // Options of the selected test (rebuilt when the plan changes)
             _stressOptPanel = new StackPanel();
             stack.Children.Add(_stressOptPanel);
 
-            // Safety & behaviour
-            stack.Children.Add(ResBg(new Border { Height = 1, Margin = new Thickness(0, 6, 0, 12) }, "BorderCard"));
-            stack.Children.Add(BuildStressSafetyPanel());
+            // Stages of certificates and custom schedules
+            _stressStageList = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
+            stack.Children.Add(_stressStageList);
 
-            stack.Children.Add(ResBg(new Border { Height = 1, Margin = new Thickness(0, 10, 0, 12) }, "BorderCard"));
-            _lblStressCapsCaption = ResFg(new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) }, "TextSecondary");
-            stack.Children.Add(_lblStressCapsCaption);
+            _expStressSafety = StressExpander(BuildStressSafetyPanel());
+            stack.Children.Add(_expStressSafety);
+
+            var pc = new StackPanel();
+            _lblStressCapsCaption = ResFg(new TextBlock(), "TextSecondary"); // header text of the expander
             _lblStressCaps = ResFg(new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, LineHeight = 18 }, "TextMuted");
-            stack.Children.Add(_lblStressCaps);
-
-            _chkStressCpuTemp = new CheckBox { IsChecked = true, Margin = new Thickness(0, 12, 0, 0), FontSize = 12.5 };
+            pc.Children.Add(_lblStressCaps);
+            _chkStressCpuTemp = new CheckBox { IsChecked = true, Margin = new Thickness(0, 10, 0, 0), FontSize = 12.5 };
             _chkStressCpuTemp.SetResourceReference(Control.ForegroundProperty, "TextPrimary");
-            stack.Children.Add(_chkStressCpuTemp);
+            pc.Children.Add(_chkStressCpuTemp);
             _lblStressCpuTempHint = ResFg(new TextBlock { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(22, 2, 0, 0), LineHeight = 16 }, "TextMuted");
-            stack.Children.Add(_lblStressCpuTempHint);
+            pc.Children.Add(_lblStressCpuTempHint);
+            _expStressPc = StressExpander(pc);
+            stack.Children.Add(_expStressPc);
 
-            sv.Content = stack;
-            layout.Children.Add(sv);
-
-            var bottom = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
-            var btnRow = new Grid();
-            btnRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            btnRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-            btnRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(92) });
-            _btnStartStress = CreateFlatButton("", "Accent", "OnAccent", "Accent", new Thickness(12, 9, 12, 9), 13);
-            _btnStartStress.FontWeight = FontWeights.SemiBold;
-            _btnStartStress.Click += async (s, e) => await StartStressRun();
-            btnRow.Children.Add(_btnStartStress);
-            _btnStopStress = CreateFlatButton("", "BgSubtle", "TextPrimary", "BorderCard", new Thickness(10, 9, 10, 9), 12.5);
-            _btnStopStress.IsEnabled = false;
-            _btnStopStress.Click += (s, e) =>
-            {
-                _stressRunner.RequestStop();
-                _btnStopStress.IsEnabled = false;
-                _lblStressStatus.Text = Localizer.S("main_window.stopping");
-            };
-            Grid.SetColumn(_btnStopStress, 2);
-            btnRow.Children.Add(_btnStopStress);
-            bottom.Children.Add(btnRow);
-            _lblStressLast = ResFg(new TextBlock { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) }, "TextMuted");
-            bottom.Children.Add(_lblStressLast);
-            Grid.SetRow(bottom, 1);
-            layout.Children.Add(bottom);
-
-            card.Child = layout;
-            return card;
+            return new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = stack };
         }
 
-        private Grid BuildStressLiveArea()
+        private Expander StressExpander(UIElement content)
         {
-            var right = new Grid();
-            right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(96) });
+            var e = new Expander { Content = content, Margin = new Thickness(0, 12, 0, 0), IsExpanded = false };
+            e.SetResourceReference(Control.ForegroundProperty, "TextPrimary");
+            var inner = content as FrameworkElement;
+            if (inner != null) inner.Margin = new Thickness(0, 6, 0, 0);
+            return e;
+        }
 
-            // Stage + progress
-            Border phase = StressCard(new Thickness(0, 0, 0, 12), new Thickness(16, 12, 16, 12));
-            var ps = new StackPanel();
-            var top = new Grid();
-            top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            _lblStressPhase = ResFg(new TextBlock { FontSize = 13.5, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis }, "TextPrimary");
-            _lblStressTimer = ResFg(new TextBlock { FontSize = 13, FontFamily = Ds.MonoFont, Margin = new Thickness(12, 0, 0, 0) }, "TextSecondary");
-            Grid.SetColumn(_lblStressTimer, 1);
-            top.Children.Add(_lblStressPhase);
-            top.Children.Add(_lblStressTimer);
-            ps.Children.Add(top);
-            _lblStressStatus = ResFg(new TextBlock { FontSize = 12, Margin = new Thickness(0, 2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis }, "TextMuted");
-            ps.Children.Add(_lblStressStatus);
-            _pbStress = ResBg(new ProgressBar { Height = 6, Minimum = 0, Maximum = 100, BorderThickness = new Thickness(0), Margin = new Thickness(0, 8, 0, 0) }, "BgSubtle");
-            _pbStress.SetResourceReference(ProgressBar.ForegroundProperty, "Accent");
-            ps.Children.Add(_pbStress);
-            _stressSteps = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
-            ps.Children.Add(_stressSteps);
-            phase.Child = ps;
-            right.Children.Add(phase);
-
-            // Tiles
-            var tiles = new UniformGrid { Columns = 4, Rows = 1, Margin = new Thickness(0, 0, 0, 12) };
+        private FrameworkElement BuildStressLivePane()
+        {
+            var g = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            var tiles = new UniformGrid { Columns = 2, Rows = 2 };
             for (int i = 0; i < 4; i++)
             {
-                Border t = StressCard(new Thickness(i == 0 ? 0 : 5, 0, i == 3 ? 0 : 5, 0), new Thickness(13, 10, 13, 10));
+                var t = ResBg(new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 7, 10, 7), Margin = new Thickness(i % 2 == 0 ? 0 : 4, i < 2 ? 0 : 4, i % 2 == 0 ? 4 : 0, i < 2 ? 4 : 0) }, "BgSubtle");
                 var st = new StackPanel();
-                // Two lines at most (long German / Polish labels), the full text in the tooltip when still cut.
-                _stTileTitles[i] = ResFg(new TextBlock { FontSize = 11, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, MaxHeight = 31, TextTrimming = TextTrimming.CharacterEllipsis }, "TextSecondary");
-                _stTileVals[i] = ResFg(new TextBlock { FontSize = 18, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 3, 0, 1), TextTrimming = TextTrimming.CharacterEllipsis }, "TextPrimary");
-                _stTileSubs[i] = ResFg(new TextBlock { FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis }, "TextMuted");
+                _stTileTitles[i] = ResFg(new TextBlock { FontSize = 10.5, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis }, "TextSecondary");
+                _stTileVals[i] = ResFg(new TextBlock { FontSize = 16, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis }, "TextPrimary");
+                _stTileSubs[i] = ResFg(new TextBlock { FontSize = 10.5, TextTrimming = TextTrimming.CharacterEllipsis }, "TextMuted");
                 st.Children.Add(_stTileTitles[i]);
                 st.Children.Add(_stTileVals[i]);
                 st.Children.Add(_stTileSubs[i]);
                 t.Child = st;
                 tiles.Children.Add(t);
             }
-            Grid.SetRow(tiles, 1);
-            right.Children.Add(tiles);
-
-            // Chart (while running) / results (after)
-            _stressChartCard = StressCard(new Thickness(0, 0, 0, 12), new Thickness(14, 10, 14, 12));
-            var cg = new Grid();
-            cg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            cg.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            _lblStressLegend = ResFg(new TextBlock { FontSize = 12, Margin = new Thickness(0, 0, 0, 8), TextTrimming = TextTrimming.CharacterEllipsis }, "TextSecondary");
-            cg.Children.Add(_lblStressLegend);
-            _stressCanvas = ResBg(new Canvas { ClipToBounds = true }, "ChartBg");
-            _stressCanvas.SizeChanged += (s, e) => RedrawStressChart();
-            Grid.SetRow(_stressCanvas, 1);
-            cg.Children.Add(_stressCanvas);
-            _stressChartCard.Child = cg;
-            Grid.SetRow(_stressChartCard, 2);
-            right.Children.Add(_stressChartCard);
-
-            _stressResultsCard = StressCard(new Thickness(0, 0, 0, 12), new Thickness(16, 12, 10, 12));
-            _stressResultsCard.Visibility = Visibility.Collapsed;
-            _stressResultsPanel = new StackPanel { Margin = new Thickness(0, 0, 6, 0) };
-            _stressResultsCard.Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _stressResultsPanel };
-            Grid.SetRow(_stressResultsCard, 2);
-            right.Children.Add(_stressResultsCard);
-
+            g.Children.Add(tiles);
             _txtStressLog = ResFg(ResBg(new TextBox
             {
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(10, 7, 10, 7),
-                FontSize = 12,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(8, 6, 8, 6),
+                Margin = new Thickness(0, 10, 0, 0),
+                FontSize = 11,
                 FontFamily = Ds.MonoFont,
                 IsReadOnly = true,
                 TextWrapping = TextWrapping.Wrap,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-            }, "BgCard"), "TextSecondary");
-            _txtStressLog.SetResourceReference(TextBox.BorderBrushProperty, "BorderCard");
+            }, "BgSubtle"), "TextSecondary");
             System.Windows.Automation.AutomationProperties.SetName(_txtStressLog, "Log");
-            Grid.SetRow(_txtStressLog, 3);
-            right.Children.Add(_txtStressLog);
-            return right;
+            Grid.SetRow(_txtStressLog, 1);
+            g.Children.Add(_txtStressLog);
+            return g;
         }
 
-        // ==================== PLAN LIST ====================
-        private StressPlanKind? StressPlanAt(int index)
+        // ==================== Live gauges ====================
+        /// <summary>One gauge panel: arc, big value, unit, label and a detail line.</summary>
+        private sealed class GaugeCard
         {
-            return index >= 0 && index < _stressPlanItems.Count ? _stressPlanItems[index] : null;
+            public ArcGauge Arc;
+            public TextBlock Value, Unit, Label, Sub;
         }
 
-        private int StressPlanIndex(StressPlanKind k) { return _stressPlanItems.IndexOf(k); }
-
-        /// <summary>Selects a plan in the list (SelectionChanged rebuilds the options and the hint).</summary>
-        private void SelectStressPlan(StressPlanKind k)
+        private Grid BuildGaugeRow(out GaugeCard[] cards)
         {
-            _stressPlan = k;
-            int idx = StressPlanIndex(k);
-            if (idx >= 0 && _cbStressPlan.SelectedIndex != idx) _cbStressPlan.SelectedIndex = idx;
-            else { BuildStressOptions(); UpdateStressPlanHint(); }
-        }
-
-        private static readonly StressPlanKind[] SuitePlans = { StressPlanKind.Quick, StressPlanKind.Thorough };
-        private static readonly StressPlanKind[] CertPlans = { StressPlanKind.CertSystem, StressPlanKind.CertSystemNoGpu, StressPlanKind.CertCpu, StressPlanKind.CertMemory, StressPlanKind.CertGpu };
-        private static readonly StressPlanKind[] SinglePlans =
-        {
-            StressPlanKind.CpuAllCore, StressPlanKind.CpuPerCore, StressPlanKind.Linpack, StressPlanKind.Ram, StressPlanKind.CpuRam,
-            StressPlanKind.GpuCompute, StressPlanKind.Vram, StressPlanKind.Power, StressPlanKind.Transient, StressPlanKind.Disk, StressPlanKind.Monitor
-        };
-
-        private void FillStressPlanList()
-        {
-            bool old = _suppressDropdownEvents;
-            _suppressDropdownEvents = true;
-            _cbStressPlan.Items.Clear();
-            _stressPlanItems.Clear();
-            Action<string> header = text =>
+            var row = new UniformGrid { Columns = 4, Rows = 1 };
+            cards = new GaugeCard[4];
+            for (int i = 0; i < 4; i++)
             {
-                var h = new ComboBoxItem { Content = text, IsEnabled = false, FontWeight = FontWeights.SemiBold, FontSize = 11.5 };
-                h.SetResourceReference(Control.ForegroundProperty, "AccentText");
-                _cbStressPlan.Items.Add(h);
-                _stressPlanItems.Add(null);
-            };
-            Action<StressPlanKind, string> item = (k, text) =>
-            {
-                _cbStressPlan.Items.Add(new ComboBoxItem { Content = text, Padding = new Thickness(14, 3, 6, 3) });
-                _stressPlanItems.Add(k);
-            };
-
-            header(Localizer.S("stress.group_suites"));
-            foreach (StressPlanKind k in SuitePlans)
-            {
-                double sec = Math.Round(StressPlanner.Build(k, 10, StressCfg).TotalSec / 300.0) * 300; // rounded to 5 min
-                item(k, StressText.PlanName(k) + " (≈ " + FormatStressDuration(sec) + (k == StressPlanKind.Thorough ? Localizer.S("stress.overnight") : "") + ")");
+                Border card = StressCard(new Thickness(i == 0 ? 0 : 6, 0, i == 3 ? 0 : 6, 0), new Thickness(12, 9, 12, 9));
+                var st = new StackPanel();
+                var gc = new GaugeCard();
+                gc.Label = ResFg(new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis }, "TextSecondary");
+                st.Children.Add(gc.Label);
+                var arcHost = new Grid { Width = 112, Height = 74, Margin = new Thickness(0, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
+                gc.Arc = new ArcGauge { StrokeWidth = 9 };
+                gc.Arc.SetResourceReference(ArcGauge.TrackBrushProperty, "BgSubtle");
+                gc.Arc.SetResourceReference(ArcGauge.StartBrushProperty, "ChartPower");
+                gc.Arc.SetResourceReference(ArcGauge.EndBrushProperty, "ChartSeries4");
+                gc.Arc.SetResourceReference(ArcGauge.AlertBrushProperty, "DangerFg");
+                arcHost.Children.Add(gc.Arc);
+                var val = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) };
+                gc.Value = ResFg(new TextBlock { FontSize = 21, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, Text = "—" }, "TextPrimary");
+                gc.Unit = ResFg(new TextBlock { FontSize = 10.5, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, -2, 0, 0) }, "TextMuted");
+                val.Children.Add(gc.Value);
+                val.Children.Add(gc.Unit);
+                arcHost.Children.Add(val);
+                st.Children.Add(arcHost);
+                gc.Sub = ResFg(new TextBlock { FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0) }, "TextMuted");
+                st.Children.Add(gc.Sub);
+                card.Child = st;
+                row.Children.Add(card);
+                cards[i] = gc;
             }
-            header(Localizer.S("stress.group_certificates"));
-            foreach (StressPlanKind k in CertPlans) item(k, StressText.PlanName(k));
-            header(Localizer.S("stress.group_single"));
-            foreach (StressPlanKind k in SinglePlans) item(k, StressText.PlanName(k));
-            header(Localizer.S("stress.group_custom"));
-            item(StressPlanKind.Custom, StressText.PlanName(StressPlanKind.Custom));
+            var host = new Grid();
+            host.Children.Add(row);
+            return host;
+        }
 
-            int idx = StressPlanIndex(_stressPlan);
-            _cbStressPlan.SelectedIndex = idx >= 0 ? idx : 1;
-            _suppressDropdownEvents = old;
+        private void SetGaugesActive(bool on)
+        {
+            SensorHub hub = SensorHub.Instance;
+            if (on && _gaugeLease == null)
+            {
+                hub.Ticked += OnGaugeTick;
+                _gaugeLease = hub.Acquire(false);
+                UpdateGauges();
+            }
+            else if (!on && _gaugeLease != null)
+            {
+                hub.Ticked -= OnGaugeTick;
+                _gaugeLease.Dispose();
+                _gaugeLease = null;
+            }
+        }
+
+        private void OnGaugeTick()
+        {
+            if (System.Threading.Interlocked.Exchange(ref _gaugePending, 1) == 1) return;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                try { UpdateGauges(); }
+                catch (Exception ex) { Log.Warn(ex); }
+                finally { System.Threading.Interlocked.Exchange(ref _gaugePending, 0); }
+            }));
+        }
+
+        private void UpdateGauges()
+        {
+            SensorHub hub = SensorHub.Instance;
+            SensorValue cpuT = hub.CpuTemp, cpuW = hub.CpuPower, cpuL = hub.CpuLoad, gpuT = hub.GpuTemp, gpuW = hub.GpuPower, gpuL = hub.GpuLoad, hot = hub.GpuHotSpot;
+            StressSettings c = StressCfg;
+            foreach (GaugeCard[] set in new[] { _stressGauges, _monitorGauges })
+            {
+                if (set == null) continue;
+                if (cpuT != null) SetGauge(set[0], StressText.CpuTemp, cpuT.Value, "°C", c.CpuCritC, StressText.Max + " " + cpuT.Max.ToString("0") + " °C", cpuT.Value >= c.CpuCritC - 5);
+                else if (cpuL != null) SetGauge(set[0], Localizer.S("stress.g_cpu_load"), cpuL.Value, "%", 100, Localizer.S("stress.g_need_full"), false);
+                else SetGauge(set[0], StressText.CpuTemp, double.NaN, "°C", 100, Localizer.S("stress.g_need_full"), false);
+
+                if (cpuW != null && cpuW.Max > 0) SetGauge(set[1], Localizer.S("stress.g_cpu_power"), cpuW.Value, "W", Math.Max(120, Math.Ceiling(cpuW.Max * 1.15 / 10) * 10), StressText.Max + " " + cpuW.Max.ToString("0") + " W", false);
+                else SetGauge(set[1], Localizer.S("stress.g_cpu_power"), double.NaN, "W", 100, Localizer.S("stress.g_need_full"), false);
+
+                if (gpuT != null)
+                    SetGauge(set[2], StressText.GpuTemp, gpuT.Value, "°C", c.GpuCritC,
+                        StressText.Max + " " + gpuT.Max.ToString("0") + " °C" + (hot != null ? " · hot spot " + hot.Value.ToString("0") + " °C" : ""), gpuT.Value >= c.GpuCritC - 5);
+                else SetGauge(set[2], StressText.GpuTemp, double.NaN, "°C", 100, StressText.NotAvailable, false);
+
+                if (gpuW != null) SetGauge(set[3], StressText.GpuPower, gpuW.Value, "W", Math.Max(200, Math.Ceiling(gpuW.Max * 1.15 / 50) * 50), StressText.Max + " " + gpuW.Max.ToString("0") + " W", false);
+                else if (gpuL != null) SetGauge(set[3], Localizer.S("stress.g_gpu_load"), gpuL.Value, "%", 100, StressText.Max + " " + gpuL.Max.ToString("0") + " %", false);
+                else SetGauge(set[3], StressText.GpuPower, double.NaN, "W", 100, StressText.NotAvailable, false);
+            }
+        }
+
+        private static void SetGauge(GaugeCard g, string label, double value, string unit, double max, string sub, bool alert)
+        {
+            g.Label.Text = label;
+            g.Value.Text = double.IsNaN(value) ? "—" : value.ToString(value < 10 && unit != "%" ? "0.0" : "0");
+            g.Unit.Text = unit;
+            g.Sub.Text = sub;
+            g.Sub.ToolTip = sub;
+            g.Arc.Maximum = max;
+            g.Arc.Value = value;
+            g.Arc.Alert = alert;
+            g.Value.SetResourceReference(TextBlock.ForegroundProperty, alert ? "DangerFg" : "TextPrimary");
         }
 
         // ==================== LABELS ====================
@@ -404,15 +750,39 @@ namespace WinCrashDoctor
         {
             _lblStressTitle.Text = Localizer.S("health.stability_test");
             _lblStressSub.Text = Localizer.S("stress.every_test_checks_its_own_results");
-            _lblStressPlanCaption.Text = Localizer.S("stress.what_to_test");
             _lblStressCapsCaption.Text = Localizer.S("stress.this_pc");
+            _expStressPc.Header = Localizer.S("stress.this_pc");
+            _expStressSafety.Header = Localizer.S("stress_opt.safety");
             _btnStartStress.Content = Localizer.S("stress.start");
             _btnStopStress.Content = Localizer.S("stress.stop");
+            _btnStressViewChart.Content = Localizer.S("stress.view_chart");
+            _btnStressViewResults.Content = Localizer.S("stress.view_results");
+            var parts = _stressResultsCard.Tag as object[];
+            if (parts != null)
+            {
+                ((Button)parts[1]).Content = Localizer.S("stress.view_chart");
+                ((Button)parts[2]).Content = Localizer.S("stress.view_results");
+                ((TextBlock)parts[0]).Text = Localizer.S("stress.view_results");
+            }
+            _btnStressSideSettings.Content = Localizer.S("stress.side_settings");
+            _btnStressSideLive.Content = Localizer.S("stress.side_live");
             string[] tabs = { Localizer.S("stress.tab_tests"), Localizer.S("stress.tab_bench"), Localizer.S("stress.tab_monitor"), Localizer.S("stress.tab_sysinfo") };
-            for (int i = 0; i < 4; i++) { _stressTabBtns[i].Content = tabs[i]; StyleTogglePill(_stressTabBtns[i], i == _stressView); }
+            for (int i = 0; i < 4; i++)
+            {
+                var content = new StackPanel { Orientation = Orientation.Horizontal };
+                var ic = Ds.Icon((string)_stressTabBtns[i].Tag, 13);
+                ic.Margin = new Thickness(0, 0, 7, 0);
+                ic.VerticalAlignment = VerticalAlignment.Center;
+                ic.SetBinding(TextBlock.ForegroundProperty, new System.Windows.Data.Binding("Foreground") { Source = _stressTabBtns[i] });
+                content.Children.Add(ic);
+                content.Children.Add(new TextBlock { Text = tabs[i], VerticalAlignment = VerticalAlignment.Center });
+                _stressTabBtns[i].Content = content;
+                System.Windows.Automation.AutomationProperties.SetName(_stressTabBtns[i], tabs[i]);
+                StyleSegment(_stressTabBtns[i], i == _stressView);
+            }
 
             if (_stressSettings == null) _stressPlan = StressCfg.LastPlan;
-            FillStressPlanList();
+            FillStressRail();
             BuildStressOptions();
             RefreshStressSafetyLabels();
             UpdateStressPlanHint();
@@ -421,9 +791,13 @@ namespace WinCrashDoctor
             RefreshBenchLabels();
             RefreshMonitorLabels();
             RefreshSysInfoLabels();
+            UpdateGauges();
+            SetStressMain(_stressShowResults);
+            SetStressSide(_stressShowLive);
+            if (_lblStressLegend.Text.Length == 0) _lblStressLegend.Text = Localizer.S("stress.chart_waiting");
             if (!_stressRunner.IsRunning && _stressStageShown < 0)
             {
-                _lblStressPhase.Text = StressText.Ready;
+                _lblStressPhase.Text = StressText.PlanName(_stressPlan);
                 _lblStressStatus.Text = "";
                 ResetStressTiles();
             }
@@ -437,7 +811,7 @@ namespace WinCrashDoctor
 
         private void UpdateStressPlanHint()
         {
-            if (_lblStressPlanHint == null || _cbStressPlan == null) return;
+            if (_lblStressPlanHint == null || _stressRail == null) return;
             bool fixedDur = StressPlanner.HasFixedDuration(_stressPlan);
             _stressDurationRow.Visibility = fixedDur ? Visibility.Collapsed : Visibility.Visible;
             if (_stressPlan == StressPlanKind.CpuPerCore)
@@ -459,7 +833,7 @@ namespace WinCrashDoctor
             string t;
             switch (_stressPlan)
             {
-                case StressPlanKind.Quick: t = Localizer.S("stress.runs_7_verified_tests_in_cpu"); break;
+                case StressPlanKind.Quick: t = Localizer.S("stress.runs_7_verified_tests_in_cpu"); drive = StressPlanner.TestDrive; break;
                 case StressPlanKind.Thorough: t = Localizer.S("stress.the_same_7_tests_long_version"); drive = StressPlanner.TestDrive; break;
                 case StressPlanKind.CpuAllCore: t = Localizer.F("stress.every_thread_loops_over_computations_who", CpuWork.SimdLabel); break;
                 case StressPlanKind.CpuPerCore: t = Localizer.S("stress.tests_each_core_on_its_own"); break;
@@ -473,18 +847,55 @@ namespace WinCrashDoctor
                 case StressPlanKind.Monitor: t = Localizer.S("stress.hint_monitor"); break;
                 case StressPlanKind.Custom: t = plan.Stages.Count == 0 ? Localizer.S("stress.hint_custom_empty") : Localizer.S("stress.hint_custom"); break;
                 case StressPlanKind.Disk: t = Localizer.S("stress.disk_plan_hint"); break;
-                default: // certificates
-                    t = Localizer.S("stress.hint_certificate");
-                    break;
+                default: t = Localizer.S("stress.hint_certificate"); break;
             }
-            if (_stressPlan == StressPlanKind.Quick) drive = StressPlanner.TestDrive;
             // {0} duration, {1} size, {2} drive (each hint uses the ones it needs).
             string text = string.Format(t, dur, gb, drive);
-            if (StressPlanner.IsCertificate(_stressPlan) || _stressPlan == StressPlanKind.Custom)
-                text += "\n" + string.Join("\n", plan.Stages.Select((s, i) => (i + 1) + ". " + StressText.StageName(s.Kind)
-                        + (string.IsNullOrEmpty(s.Variant) ? "" : " — " + Localizer.Render(s.Variant)) + " · " + FormatStressDuration(s.DurationSec)));
             _lblStressPlanHint.Text = text;
-            _btnStartStress.IsEnabled = !_stressRunner.IsRunning && plan.Stages.Count > 0;
+            _lblStressPlanHint.ToolTip = text;
+            if (_stressHeroIcon != null && !_stressRunner.IsRunning) _stressHeroIcon.Text = PlanGlyph(_stressPlan);
+            if (!_stressRunner.IsRunning && _stressStageShown < 0) _lblStressPhase.Text = StressText.PlanTitle(_stressPlan, plan.Level.HasValue ? (int)plan.Level.Value : -1);
+
+            bool list = StressPlanner.IsCertificate(_stressPlan) || _stressPlan == StressPlanKind.Custom || StressPlanner.IsSuite(_stressPlan);
+            _stressStageList.Children.Clear();
+            if (list && plan.Stages.Count > 0)
+            {
+                _stressStageList.Children.Add(OptCaption(Localizer.S("stress_report.stages") + " · " + dur, 8));
+                for (int i = 0; i < plan.Stages.Count; i++) _stressStageList.Children.Add(StageListRow(i, plan.Stages[i]));
+            }
+            if (!_stressRunner.IsRunning && !_benchRunning) _btnStartStress.IsEnabled = plan.Stages.Count > 0;
+            if (_stressPlan == StressPlanKind.Custom && _stressTiles.ContainsKey(StressPlanKind.Custom))
+            {
+                // Keep the tile's "N tests" in step with the editor.
+                var g = _stressTiles[StressPlanKind.Custom].Child as Grid;
+                var sp = g != null ? g.Children.OfType<StackPanel>().FirstOrDefault() : null;
+                if (sp != null && sp.Children.Count > 1) ((TextBlock)sp.Children[1]).Text = PlanTileSub(StressPlanKind.Custom);
+            }
+        }
+
+        /// <summary>One stage of a suite / certificate / schedule: icon, name, options, duration.</summary>
+        private UIElement StageListRow(int index, StressStage s)
+        {
+            var row = ResBg(new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(0, 3, 0, 0) }, "BgSubtle");
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var ic = ResFg(Ds.Icon(PlanGlyph(PlanOfStage(s.Kind)), 13), "AccentText");
+            ic.VerticalAlignment = VerticalAlignment.Top;
+            ic.Margin = new Thickness(0, 2, 0, 0);
+            g.Children.Add(ic);
+            var t = new StackPanel();
+            t.Children.Add(ResFg(new TextBlock { Text = StressText.StageName(s.Kind), FontSize = 12, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis }, "TextPrimary"));
+            if (!string.IsNullOrEmpty(s.Variant))
+                t.Children.Add(ResFg(new TextBlock { Text = Localizer.Render(s.Variant), FontSize = 11, TextWrapping = TextWrapping.Wrap }, "TextMuted"));
+            Grid.SetColumn(t, 1);
+            g.Children.Add(t);
+            var d = ResFg(new TextBlock { Text = FormatStressDuration(s.DurationSec), FontSize = 11.5, FontFamily = Ds.MonoFont, Margin = new Thickness(8, 1, 0, 0) }, "TextSecondary");
+            Grid.SetColumn(d, 2);
+            g.Children.Add(d);
+            row.Child = g;
+            return row;
         }
 
         private static string FormatStressDuration(double sec) { return StressReport.FormatDuration(sec); }
@@ -506,7 +917,7 @@ namespace WinCrashDoctor
             }
             var lines = new List<string>();
             lines.Add(string.Format(Localizer.S("stress.cpu_cores_threads"), c.Cores, c.Threads, c.Simd) + (string.IsNullOrEmpty(c.Hybrid) ? "" : " · " + c.Hybrid));
-            lines.Add(Localizer.F("stress.caches_line", StressText.SmallSize(c.L2Bytes), c.L3Bytes > 0 ? StressText.SmallSize(c.L3Bytes) : "—"));
+            lines.Add(Localizer.F("stress.caches_line", StressText.Size(c.L2Bytes), c.L3Bytes > 0 ? StressText.Size(c.L3Bytes) : "—"));
             if (!string.IsNullOrEmpty(c.GpuName))
                 lines.Add(string.Format(Localizer.S("stress.graphics"), c.GpuName, StressText.Gb(c.GpuMemBytes))
                           + (c.GpuSensor != null ? Localizer.S("stress.sensors") + c.GpuSensor + ")"
@@ -546,6 +957,7 @@ namespace WinCrashDoctor
             int ok = last.Stages.Count(s => s.Outcome == StressOutcome.Passed);
             _lblStressLast.Text = string.Format(Localizer.S("stress.last_test_0_g_passed"),
                 last.Time.ToString("g", Localizer.Culture), StressText.PlanTitle(last.Plan, last.Level), ok, last.Stages.Count);
+            _lblStressLast.ToolTip = _lblStressLast.Text;
         }
 
         private void ResetStressTiles()
@@ -565,7 +977,9 @@ namespace WinCrashDoctor
                 _stTileVals[i].SetResourceReference(TextBlock.ForegroundProperty, "TextPrimary");
                 _stTileSubs[i].Text = "";
             }
-            _lblStressLegend.Text = "";
+            _stressRing.Value = 0;
+            _lblStressPercent.Text = "0 %";
+            _lblStressTimer.Text = "";
         }
 
         // ==================== STARTUP ====================
@@ -594,12 +1008,6 @@ namespace WinCrashDoctor
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
 
-        /// <summary>Screenshot harness: shows one view of the page (0 tests, 1 benchmarks, 2 monitoring, 3 system).</summary>
-        public void ShowStressViewForCapture(int view) { SwitchStressView(view); }
-
-        /// <summary>Screenshot harness: the Tests view with a plan selected (never saved: settings are read-only there).</summary>
-        public void SelectStressPlanForCapture(StressPlanKind k) { SwitchStressView(StressViewTests); SelectStressPlan(k); }
-
         // ==================== RUN ====================
         /// <summary>Screenshot harness only: a short real run (CPU, 1 GB of RAM, GPU) without the confirmation dialog.</summary>
         public Task RunStressDemoForCapture()
@@ -616,6 +1024,12 @@ namespace WinCrashDoctor
                 }
             });
         }
+
+        /// <summary>Screenshot harness: shows one view of the page (0 tests, 1 benchmarks, 2 monitoring, 3 system).</summary>
+        public void ShowStressViewForCapture(int view) { SwitchStressView(view); }
+
+        /// <summary>Screenshot harness: the Tests view with a plan selected (never saved: settings are read-only there).</summary>
+        public void SelectStressPlanForCapture(StressPlanKind k) { SwitchStressView(StressViewTests); SelectStressPlan(k); SetStressSide(false); }
 
         private async Task StartStressRun(StressPlan forced = null)
         {
@@ -639,9 +1053,10 @@ namespace WinCrashDoctor
             _stressErrorSoundPlayed = false;
             _txtStressLog.Clear();
             ResetStressTiles();
-            _pbStress.Value = 0;
-            _stressResultsCard.Visibility = Visibility.Collapsed;
-            _stressChartCard.Visibility = Visibility.Visible;
+            _stressChart.Series.Clear();
+            _stressChart.Refresh();
+            SetStressMain(false);
+            SetStressSide(true);
             BuildStressSteps(plan, -1, null);
             SetStressControlsEnabled(false);
             _lblStressPhase.Text = StressText.PlanTitle(plan.Kind, plan.Level.HasValue ? (int)plan.Level.Value : -1);
@@ -662,7 +1077,7 @@ namespace WinCrashDoctor
             if (rec == null) return;
 
             BuildStressSteps(plan, -1, rec);
-            _pbStress.Value = rec.Completed ? 100 : _pbStress.Value;
+            if (rec.Completed) { _stressRing.Value = 100; _lblStressPercent.Text = "100 %"; }
             RenderStressResults(rec, false);
             RefreshStressLast();
             string verdict = StressVerdict(rec);
@@ -681,12 +1096,13 @@ namespace WinCrashDoctor
         {
             _btnStartStress.IsEnabled = on;
             _btnStopStress.IsEnabled = !on;
-            _cbStressPlan.IsEnabled = on;
             _slStressDuration.IsEnabled = on;
             if (!on) _chkStressCpuTemp.IsEnabled = false;
             _stressOptPanel.IsEnabled = on;
             if (_stressSafetyPanel != null) _stressSafetyPanel.IsEnabled = on;
             if (_btnBenchRun != null) _btnBenchRun.IsEnabled = on && !_benchRunning;
+            HighlightStressTile();
+            if (on) UpdateStressPlanHint();
         }
 
         private void OnStressSample(StressPlan plan, StressSample s)
@@ -707,6 +1123,11 @@ namespace WinCrashDoctor
                 _stressSeries.Clear();
                 BuildStressSteps(plan, s.StageIndex, null);
                 StressStage st = s.StageIndex >= 0 && s.StageIndex < plan.Stages.Count ? plan.Stages[s.StageIndex] : null;
+                if (st != null)
+                {
+                    _stressHeroIcon.Text = PlanGlyph(PlanOfStage(st.Kind));
+                    _lblStressPlanHint.Text = string.IsNullOrEmpty(st.Variant) ? "" : Localizer.Render(st.Variant);
+                }
                 AppendStressLog(string.Format("[{0:HH:mm:ss}] ▶ {1}{2}", DateTime.Now, s.StageName,
                     st != null && !string.IsNullOrEmpty(st.Variant) ? " (" + Localizer.Render(st.Variant) + ")" : ""));
             }
@@ -716,8 +1137,11 @@ namespace WinCrashDoctor
                 ? string.Format(Localizer.S("stress.stage"), s.StageIndex + 1, s.StageCount, s.StageName)
                 : s.StageName;
             _lblStressStatus.Text = s.Status ?? "";
+            _lblStressStatus.ToolTip = s.Status;
+            double pct = Math.Min(100, s.RunElapsedSec * 100.0 / Math.Max(1, s.RunTotalSec));
+            _stressRing.Value = pct;
+            _lblStressPercent.Text = ((int)pct) + " %";
             _lblStressTimer.Text = Clock(s.RunElapsedSec) + " / " + Clock(s.RunTotalSec);
-            _pbStress.Value = Math.Min(100, s.RunElapsedSec * 100.0 / Math.Max(1, s.RunTotalSec));
 
             for (int i = 0; i < 4 && i < s.Tiles.Length; i++)
             {
@@ -745,6 +1169,25 @@ namespace WinCrashDoctor
             }
         }
 
+        /// <summary>The catalog entry whose icon represents a stage.</summary>
+        private static StressPlanKind PlanOfStage(StressStageKind k)
+        {
+            switch (k)
+            {
+                case StressStageKind.CpuPerCore: return StressPlanKind.CpuPerCore;
+                case StressStageKind.GpuCompute: return StressPlanKind.GpuCompute;
+                case StressStageKind.Vram: return StressPlanKind.Vram;
+                case StressStageKind.Transient: return StressPlanKind.Transient;
+                case StressStageKind.Ram: return StressPlanKind.Ram;
+                case StressStageKind.Disk: return StressPlanKind.Disk;
+                case StressStageKind.Linpack: return StressPlanKind.Linpack;
+                case StressStageKind.CpuRam: return StressPlanKind.CpuRam;
+                case StressStageKind.Power: return StressPlanKind.Power;
+                case StressStageKind.Monitor: return StressPlanKind.Monitor;
+                default: return StressPlanKind.CpuAllCore;
+            }
+        }
+
         private void AppendStressLog(string line)
         {
             _txtStressLog.AppendText(line + Environment.NewLine);
@@ -762,11 +1205,13 @@ namespace WinCrashDoctor
                 string bg = "BgSubtle", fg = "TextMuted";
                 if (rec != null && i < rec.Stages.Count)
                     OutcomeColors(rec.Stages[i].Outcome, out fg, out bg);
-                else if (i == current) { bg = "AccentSoftBg"; fg = "AccentText"; }
-                else if (i < current) { bg = "BgSubtle"; fg = "TextSecondary"; }
-                var chip = ResBg(new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 4, 6, 0) }, bg);
-                chip.Child = ResFg(new TextBlock { Text = (i + 1) + ". " + StressText.StageName(plan.Stages[i].Kind), FontSize = 11 }, fg);
-                if (!string.IsNullOrEmpty(plan.Stages[i].Variant)) chip.ToolTip = Localizer.Render(plan.Stages[i].Variant);
+                else if (i == current) { bg = "Accent"; fg = "OnAccent"; }
+                else if (i < current) { bg = "AccentSoftBg"; fg = "AccentText"; }
+                var chip = ResBg(new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 2, 6, 2), Margin = new Thickness(0, 3, 4, 0) }, bg);
+                var ic = ResFg(Ds.Icon(PlanGlyph(PlanOfStage(plan.Stages[i].Kind)), 12), fg);
+                chip.Child = ic;
+                chip.ToolTip = (i + 1) + ". " + StressText.StageName(plan.Stages[i].Kind)
+                               + (string.IsNullOrEmpty(plan.Stages[i].Variant) ? "" : " — " + Localizer.Render(plan.Stages[i].Variant));
                 _stressSteps.Children.Add(chip);
             }
         }
@@ -815,7 +1260,7 @@ namespace WinCrashDoctor
 
         private void RefreshStressResultsIfShown()
         {
-            if (_stressShownRecord != null && _stressResultsCard != null && _stressResultsCard.Visibility == Visibility.Visible && !_stressRunner.IsRunning)
+            if (_stressShownRecord != null && _stressResultsPanel != null && !_stressRunner.IsRunning)
                 Dispatcher.BeginInvoke(new Action(() => RenderStressResults(_stressShownRecord, _stressShownPrevious)));
         }
 
@@ -824,29 +1269,43 @@ namespace WinCrashDoctor
             _stressShownRecord = rec;
             _stressShownPrevious = previous;
             _stressResultsPanel.Children.Clear();
-            _stressChartCard.Visibility = Visibility.Collapsed;
-            _stressResultsCard.Visibility = Visibility.Visible;
 
-            var head = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
-            string fgKey = rec.AnyFailure ? "DangerFg" : (rec.Stages.Any(s => s.Outcome == StressOutcome.Warning) || !rec.Completed ? "WarnFg" : "SuccessFg");
+            // Verdict banner
+            string fgKey, bgKey;
+            OutcomeColors(rec.AnyFailure ? StressOutcome.Failed : (rec.Stages.Any(s => s.Outcome == StressOutcome.Warning) || !rec.Completed ? StressOutcome.Warning : StressOutcome.Passed), out fgKey, out bgKey);
+            var banner = ResBg(new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 0, 6) }, bgKey);
+            var bg = new Grid();
+            bg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            bg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var bIcon = ResFg(Ds.Icon(rec.Level >= 0 && rec.Certified ? "" : OutcomeGlyph(rec.AnyFailure ? StressOutcome.Failed : StressOutcome.Passed), 26), fgKey);
+            bIcon.VerticalAlignment = VerticalAlignment.Center;
+            bg.Children.Add(bIcon);
+            var head = new StackPanel { Margin = new Thickness(12, 0, 0, 0) };
             head.Children.Add(ResFg(new TextBlock { Text = StressVerdict(rec), FontSize = 15, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap }, fgKey));
+            int passed = rec.Stages.Count(s => s.Outcome == StressOutcome.Passed);
             head.Children.Add(ResFg(new TextBlock
             {
                 Text = (previous ? Localizer.S("stress.last_test") + " · " : "")
-                       + StressText.PlanTitle(rec.Plan, rec.Level) + " · " + rec.Time.ToString("g", Localizer.Culture),
-                FontSize = 12,
+                       + StressText.PlanTitle(rec.Plan, rec.Level) + " · " + rec.Time.ToString("g", Localizer.Culture)
+                       + " · " + Localizer.F("stress_report.summary_line", passed, rec.Stages.Count, FormatStressDuration(rec.Stages.Sum(s => s.DurationSec))),
+                FontSize = 12, TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 2, 0, 0)
-            }, "TextMuted"));
+            }, "TextSecondary"));
+            Grid.SetColumn(head, 1);
+            bg.Children.Add(head);
+            banner.Child = bg;
+            _stressResultsPanel.Children.Add(banner);
+
             if (!rec.AnyFailure && rec.Completed && rec.Plan == StressPlanKind.Quick)
-                head.Children.Add(ResFg(new TextBlock
+                _stressResultsPanel.Children.Add(ResFg(new TextBlock
                 {
                     Text = Localizer.S("stress.a_passed_quick_test_is_a"),
                     FontSize = 12,
                     TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 6, 0, 0)
+                    Margin = new Thickness(2, 2, 0, 4)
                 }, "TextSecondary"));
 
-            var actions = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            var actions = new WrapPanel { Margin = new Thickness(0, 4, 0, 2) };
             Button report = CreateFlatButton(rec.Level >= 0 && rec.Certified ? Localizer.S("stress.export_certificate") : Localizer.S("stress.export_report"),
                                              "BgSubtle", "AccentText", "BorderCard", new Thickness(10, 5, 10, 5), 12);
             report.Margin = new Thickness(0, 0, 6, 4);
@@ -860,11 +1319,11 @@ namespace WinCrashDoctor
                 csv.Click += (s, e) => { try { System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + path + "\""); } catch (Exception ex) { Log.Warn(ex); } };
                 actions.Children.Add(csv);
             }
-            head.Children.Add(actions);
-            _stressResultsPanel.Children.Add(head);
+            _stressResultsPanel.Children.Add(actions);
 
             foreach (StressStageResult r in rec.Stages)
                 _stressResultsPanel.Children.Add(BuildStressResultRow(r));
+            SetStressMain(true);
         }
 
         private void ExportStressReport(StressRunRecord rec)
@@ -889,45 +1348,59 @@ namespace WinCrashDoctor
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
 
+        /// <summary>One stage of the results: a card with its icon, outcome, summary, sensor peaks, advice and fixes.</summary>
         private UIElement BuildStressResultRow(StressStageResult r)
         {
             string fg, bg;
             OutcomeColors(r.Outcome, out fg, out bg);
-            var row = new Grid { Margin = new Thickness(0, 8, 0, 0) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
+            var card = ResBorder(ResBg(new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 6, 0, 0) }, "BgSubtle"), "BorderCard");
+            var row = new Grid();
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var icon = ResFg(Ds.Icon(OutcomeGlyph(r.Outcome), 16), fg);
-            icon.VerticalAlignment = VerticalAlignment.Top;
-            icon.Margin = new Thickness(0, 2, 0, 0);
-            row.Children.Add(icon);
+            var badge = ResBg(new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(16), VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left }, bg);
+            var icon = ResFg(Ds.Icon(PlanGlyph(PlanOfStage(r.Kind)), 15), fg);
+            icon.HorizontalAlignment = HorizontalAlignment.Center;
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            badge.Child = icon;
+            row.Children.Add(badge);
 
             var col = new StackPanel();
             Grid.SetColumn(col, 1);
+            var titleRow = new Grid();
+            titleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            titleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var title = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap };
             var name = new System.Windows.Documents.Run(StressText.StageName(r.Kind)) /* always in the display language */ { FontWeight = FontWeights.SemiBold };
             name.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextPrimary");
             title.Inlines.Add(name);
             if (!string.IsNullOrEmpty(r.Variant))
             {
-                var variant = new System.Windows.Documents.Run(" (" + Localizer.Render(r.Variant) + ")");
-                variant.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextSecondary");
+                var variant = new System.Windows.Documents.Run("  " + Localizer.Render(r.Variant));
+                variant.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextMuted");
                 title.Inlines.Add(variant);
             }
-            var state = new System.Windows.Documents.Run("  ·  " + OutcomeLabel(r.Outcome) + (r.DurationSec > 0 ? "  ·  " + FormatStressDuration(r.DurationSec) : ""));
-            state.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, fg);
-            title.Inlines.Add(state);
-            col.Children.Add(title);
+            titleRow.Children.Add(title);
+            var pill = ResBg(new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 2, 8, 2), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8, 0, 0, 0) }, bg);
+            pill.Child = ResFg(new TextBlock { Text = OutcomeLabel(r.Outcome) + (r.DurationSec > 0 ? " · " + FormatStressDuration(r.DurationSec) : ""), FontSize = 11, FontWeight = FontWeights.SemiBold }, fg);
+            Grid.SetColumn(pill, 1);
+            titleRow.Children.Add(pill);
+            col.Children.Add(titleRow);
             if (!string.IsNullOrEmpty(r.Summary))
-                col.Children.Add(ResFg(new TextBlock { Text = Localizer.Render(r.Summary), FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) }, "TextSecondary"));
+                col.Children.Add(ResFg(new TextBlock { Text = Localizer.Render(r.Summary), FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0) }, "TextSecondary"));
             if (r.Peaks != null && r.Peaks.Count > 0)
-                col.Children.Add(ResFg(new TextBlock
+            {
+                var peaks = new WrapPanel { Margin = new Thickness(0, 5, 0, 0) };
+                foreach (string p in r.Peaks)
                 {
-                    Text = string.Join("  ·  ", r.Peaks.Select(p => Localizer.Render(p))),
-                    FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0)
-                }, "TextMuted"));
+                    var chip = ResBg(new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 2, 7, 2), Margin = new Thickness(0, 0, 4, 4) }, "BgCard");
+                    chip.Child = ResFg(new TextBlock { Text = Localizer.Render(p), FontSize = 11, FontFamily = Ds.MonoFont }, "TextSecondary");
+                    peaks.Children.Add(chip);
+                }
+                col.Children.Add(peaks);
+            }
             if (r.LastSensors != null && r.LastSensors.Count > 0)
             {
-                var box = ResBg(new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 7, 10, 8), Margin = new Thickness(0, 6, 0, 0) }, "BgSubtle");
+                var box = ResBg(new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 7, 10, 8), Margin = new Thickness(0, 6, 0, 0) }, "BgCard");
                 box.Child = ResFg(new TextBlock { Text = string.Join("\n", r.LastSensors.Select(p => Localizer.Render(p))), FontSize = 12, TextWrapping = TextWrapping.Wrap, FontFamily = Ds.MonoFont }, "TextPrimary");
                 col.Children.Add(box);
             }
@@ -944,7 +1417,7 @@ namespace WinCrashDoctor
                 {
                     var fix = _lastResult != null && _lastResult.Fixes != null ? _lastResult.Fixes.FirstOrDefault(f => f.Id == id) : null;
                     var b = CreateFlatButton(Localizer.S("stress.fix") + (fix != null ? fix.Title : id),
-                                             "BgSubtle", "AccentText", "BorderCard", new Thickness(10, 5, 10, 5), 12);
+                                             "BgCard", "AccentText", "BorderCard", new Thickness(10, 5, 10, 5), 12);
                     b.Margin = new Thickness(0, 0, 6, 4);
                     string fixId = id;
                     b.Click += (s, e) => OpenFix(fixId);
@@ -953,43 +1426,19 @@ namespace WinCrashDoctor
                 col.Children.Add(fixes);
             }
             row.Children.Add(col);
-            return row;
+            card.Child = row;
+            return card;
         }
 
         // ==================== CHART ====================
         private void RedrawStressChart()
         {
-            if (_stressCanvas == null) return;
-            _stressCanvas.Children.Clear();
-            double w = _stressCanvas.ActualWidth, h = _stressCanvas.ActualHeight;
-            if (w < 40 || h < 40) return;
-
-            Brush grid = GetBrush("ChartGrid");
-            for (int g = 1; g <= 3; g++)
-                _stressCanvas.Children.Add(new Line { X1 = 0, Y1 = h * g / 4.0, X2 = w, Y2 = h * g / 4.0, Stroke = grid, StrokeThickness = 1 });
-            if (_stressSeries.Count < 2) return;
-
-            AddStressLine(_stressCanvas, _stressSeries.Select(s => s.Series1).ToList(), "ChartPower", 2.2, w, h);
-            AddStressLine(_stressCanvas, _stressSeries.Select(s => s.Series2).ToList(), "ChartTemp", 1.8, w, h);
-        }
-
-        /// <summary>One line scaled to its own maximum (each series has its own unit).</summary>
-        private void AddStressLine(Canvas canvas, List<double> vals, string brushKey, double thickness, double w, double h, double minWindow = 59)
-        {
-            var valid = vals.Where(v => !double.IsNaN(v) && !double.IsInfinity(v)).ToList();
-            if (valid.Count < 2) return;
-            double max = Math.Max(1e-9, valid.Max() * 1.15);
-            var line = new Polyline { Stroke = GetBrush(brushKey), StrokeThickness = thickness, StrokeLineJoin = PenLineJoin.Round };
-            int n = vals.Count;
-            for (int i = 0; i < n; i++)
-            {
-                double v = vals[i];
-                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
-                double x = i * w / Math.Max(1, Math.Max(n - 1, minWindow));
-                double y = h - Math.Min(h - 4, Math.Max(4, v / max * (h - 12)));
-                line.Points.Add(new Point(x, y));
-            }
-            canvas.Children.Add(line);
+            if (_stressChart == null) return;
+            _stressChart.Series.Clear();
+            _stressChart.Series.Add(new ChartSeries { Values = _stressSeries.Select(s => s.Series1).ToList(), Brush = GetBrush("ChartPower") });
+            _stressChart.Series.Add(new ChartSeries { Values = _stressSeries.Select(s => s.Series2).ToList(), Brush = GetBrush("ChartTemp") });
+            _stressChart.Refresh();
+            if (_monitorChart != null) RedrawMonitorChart();
         }
     }
 }

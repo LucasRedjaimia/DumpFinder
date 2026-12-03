@@ -391,6 +391,12 @@ namespace WinCrashDoctor.Stress
             }
         }
 
+        /// <summary>Total CPU load (no driver needed).</summary>
+        public SensorValue CpuLoad { get { return Best(v => IsCpu(v) && v.Kind == SensorKind.Load && v.Name == "CPU Total"); } }
+
+        /// <summary>GPU core load (no driver needed).</summary>
+        public SensorValue GpuLoad { get { return Best(v => IsGpu(v) && v.Kind == SensorKind.Load && v.Name == "GPU Core"); } }
+
         /// <summary>The 12 V rail as the motherboard Super I/O reports it (often only approximate).</summary>
         public SensorValue Rail12V
         {

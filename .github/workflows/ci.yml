@@ -27,6 +27,13 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
+      # NuGet packages (Anthropic SDK, LibreHardwareMonitor, Costura…) restored from cache instead of downloaded.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('src/*.csproj', 'tools/**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
       # Plain build (build.ps1 kills running processes and copies the exe to the repo root).
       - name: Build Dump Finder
         shell: pwsh
@@ -36,8 +43,9 @@ jobs:
         shell: pwsh
         run: dotnet run --project tools/I18nTool -c Release -- --check src src/Locales
 
-      # DumpFinder.exe is a GUI (WinExe): PowerShell does not wait for it, so each self-test runs through
-      # Start-Process -Wait and its exit code (= number of failed checks) decides the result.
+      # DumpFinder.exe is a GUI (WinExe): PowerShell does not wait for it, so each self-test is started with
+      # Start-Process and its exit code (= number of failed checks) decides the result. They run at the same time
+      # (the UI test first, alone): the step lasts as long as the longest one instead of the sum of all.
       - name: Self-tests
         shell: pwsh
         run: |
@@ -54,15 +62,27 @@ jobs:
             # cpuopts and ramopts (about 3 min of real load) are left to local runs: --stress-selftest out.txt cpuopts,ramopts
             @{ Name = 'stress';   Args = @('--stress-selftest',   'reports/stress.txt', 'cpu,linpack,ram,monitor,sensors,disk') }
           )
-          $failed = @()
-          foreach ($t in $tests) {
+          function Start-SelfTest($t) {
             $argList = $t.Args | ForEach-Object { if ($_ -like 'reports/*') { (Join-Path $PWD $_) } else { $_ } }
-            $p = Start-Process -FilePath $exe -ArgumentList $argList -Wait -PassThru -NoNewWindow
+            $p = Start-Process -FilePath $exe -ArgumentList $argList -PassThru -NoNewWindow
+            $null = $p.Handle   # keeps the handle, so ExitCode can be read once the process has ended
+            @{ Test = $t; Process = $p; Started = Get-Date }
+          }
+          # The UI test first, alone (it measures the real window); then all the others at the same time.
+          $ui = Start-SelfTest ($tests | Where-Object { $_.Name -eq 'ui' })
+          $ui.Process.WaitForExit()
+          $runs = @($ui) + @($tests | Where-Object { $_.Name -ne 'ui' } | ForEach-Object { Start-SelfTest $_ })
+          $failed = @()
+          foreach ($r in $runs) {
+            $r.Process.WaitForExit()
+            $t = $r.Test
+            $code = $r.Process.ExitCode
+            $secs = [int](($r.Process.ExitTime - $r.Started).TotalSeconds)
             $report = Join-Path $PWD ($t.Args[1])
-            Write-Host "::group::$($t.Name) (exit $($p.ExitCode))"
+            Write-Host "::group::$($t.Name) (exit $code, $secs s)"
             if (Test-Path $report) { Get-Content $report -Encoding utf8 } else { Write-Host 'no report written' }
             Write-Host '::endgroup::'
-            if ($p.ExitCode -ne 0 -or -not (Test-Path $report)) { $failed += $t.Name }
+            if ($code -ne 0 -or -not (Test-Path $report)) { $failed += $t.Name }
           }
           if ($failed.Count -gt 0) { throw "Failed self-tests: $($failed -join ', ')" }
 
