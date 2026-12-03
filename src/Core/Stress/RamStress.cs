@@ -232,8 +232,8 @@ namespace WinCrashDoctor.Stress
                     return StressAdvice.CpuFailed(ctx, pool.FirstErrorCpu, pool.FirstErrorWork);
 
                 double cov = Interlocked.Read(ref verifiedBytes) * 100.0 / testedBytes;
-                return StressAdvice.Passed(ctx, string.Format(Localizer.S("ram_stress.tested_out_of_of_ram_2"),
-                    StressText.Gb(testedBytes), StressText.Gb(total), cov) + (pool != null ? " " + Localizer.F("ram_stress.with_cpu_load", Interlocked.Read(ref pool.Units)) : ""));
+                return StressAdvice.Passed(ctx, string.Format(Localizer.S("ram_stress.tested_ram_coverage"),
+                    StressText.Gb(testedBytes), StressText.Gb(total), StressText.CoverageValue(cov)) + (pool != null ? " " + Localizer.F("ram_stress.with_cpu_load", Interlocked.Read(ref pool.Units)) : ""));
             }
             finally
             {
@@ -312,7 +312,7 @@ namespace WinCrashDoctor.Stress
             return new[]
             {
                 StressTile.Make(StressText.Tested, StressText.Gb(tested), Localizer.S("gpu_stress.of") + StressText.Gb(total)),
-                StressTile.Make(StressText.Coverage, coverage > 0 ? coverage.ToString("N0") + " %" : "—", Localizer.S("ram_stress.1_pass_100")),
+                StressTile.Make(StressText.Coverage, StressText.CoverageValue(coverage), Localizer.S("ram_stress.coverage_sub")),
                 pool != null
                     ? ctx.CpuTempTile()
                     : StressTile.Make(StressText.Throughput, gbps > 0 ? gbps.ToString("N1") + " " + Localizer.S("gpu_stress.gb_s") : "—", Localizer.S("ram_stress.write_verify")),

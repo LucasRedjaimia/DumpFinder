@@ -373,8 +373,6 @@
   "ram_stress.not_enough_free_memory_to_test": "Za mało wolnej pamięci do testu: zamknij kilka aplikacji i spróbuj ponownie.",
   "ram_stress.pass": "Przebieg {0} · {1}",
   "ram_stress.violet_verification_throughput_gb_s": "Fioletowy: przepustowość weryfikacji (GB/s)",
-  "ram_stress.tested_out_of_of_ram_2": "Przetestowano {0} z {1} RAM (pokrycie {2:N0} %), bez błędów.",
-  "ram_stress.1_pass_100": "1 przebieg = 100 %",
   "ram_stress.write_verify": "zapis + weryfikacja",
   "stress_advice.usual_causes_overly_aggressive_overclock": "Typowe przyczyny: zbyt agresywne podkręcenie lub undervolting (PBO, Curve Optimizer, undervolting Intela), profil pamięci EXPO/XMP lub niewystarczające chłodzenie. Przywróć domyślne ustawienia CPU w BIOS i przetestuj ponownie; jeśli test przejdzie, nakładaj swoje zmiany z powrotem pojedynczo.",
   "stress_advice.a_core_that_miscalculates_under_light": "Rdzeń, który myli się w obliczeniach przy lekkim obciążeniu, to klasyczny objaw zbyt agresywnego Curve Optimizer (AMD) lub undervoltingu per rdzeń: ten rdzeń boostuje wyżej, niż jest w stanie utrzymać. W BIOS ustaw mu mniej ujemną wartość (np. o 3 do 5 kroków) i ponownie uruchom test rdzeń po rdzeniu. Jeśli nic nie było ręcznie strojone, zaktualizuj BIOS; jeśli błąd nie znika, CPU może być wadliwy (gwarancja).",
@@ -1653,5 +1651,7 @@
   "stress.g_cpu_load": "Obciążenie CPU",
   "stress.g_gpu_load": "Obciążenie GPU",
   "stress.g_need_full": "Wymaga wszystkich czujników (PawnIO)",
-  "stress.chart_waiting": "Wykres wypełnia się podczas testu."
+  "stress.chart_waiting": "Wykres wypełnia się podczas testu.",
+  "ram_stress.tested_ram_coverage": "Przetestowano {0} z {1} RAM (pokrycie {2}), bez błędów.",
+  "ram_stress.coverage_sub": "1 × = cała testowana RAM"
 }

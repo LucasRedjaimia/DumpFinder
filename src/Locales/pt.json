@@ -373,8 +373,6 @@
   "ram_stress.not_enough_free_memory_to_test": "Memória livre insuficiente: feche aplicativos e tente de novo.",
   "ram_stress.pass": "Passagem {0} · {1}",
   "ram_stress.violet_verification_throughput_gb_s": "Violeta: taxa de verificação (GB/s)",
-  "ram_stress.tested_out_of_of_ram_2": "{0} testados de {1} de RAM (cobertura {2:N0} %), nenhum erro.",
-  "ram_stress.1_pass_100": "1 passagem = 100 %",
   "ram_stress.write_verify": "gravação + verificação",
   "stress_advice.usual_causes_overly_aggressive_overclock": "Causas habituais: overclock ou undervolt agressivo demais (PBO, Curve Optimizer, undervolt Intel), perfil de memória EXPO/XMP ou refrigeração insuficiente. Restaure as configurações de CPU da BIOS e repita o teste; se passar, reaplique os ajustes um a um.",
   "stress_advice.a_core_that_miscalculates_under_light": "Um núcleo que calcula errado com carga leve é o sintoma típico de um Curve Optimizer (AMD) ou undervolt por núcleo agressivo demais. Na BIOS, torne seu valor menos negativo (3 a 5 passos) e repita o teste núcleo a núcleo. Sem ajustes manuais, atualize a BIOS; se persistir, a CPU pode estar com defeito (garantia).",
@@ -1653,5 +1651,7 @@
   "stress.g_cpu_load": "Carga da CPU",
   "stress.g_gpu_load": "Carga da GPU",
   "stress.g_need_full": "Requer todos os sensores (PawnIO)",
-  "stress.chart_waiting": "O gráfico é preenchido durante um teste."
+  "stress.chart_waiting": "O gráfico é preenchido durante um teste.",
+  "ram_stress.tested_ram_coverage": "{0} testados de {1} de RAM (cobertura {2}), nenhum erro.",
+  "ram_stress.coverage_sub": "1 × = toda a RAM testada"
 }

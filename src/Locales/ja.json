@@ -373,8 +373,6 @@
   "ram_stress.not_enough_free_memory_to_test": "テストに必要な空きメモリが不足しています。いくつかのアプリを閉じてから、もう一度お試しください。",
   "ram_stress.pass": "パス {0} · {1}",
   "ram_stress.violet_verification_throughput_gb_s": "紫: 検証スループット（GB/s）",
-  "ram_stress.tested_out_of_of_ram_2": "RAM {1} のうち {0} をテスト（カバー率 {2:N0} %）、エラーなし。",
-  "ram_stress.1_pass_100": "1 パス = 100 %",
   "ram_stress.write_verify": "書き込み + 検証",
   "stress_advice.usual_causes_overly_aggressive_overclock": "よくある原因: 過度なオーバークロックや低電圧化（PBO、Curve Optimizer、Intel の低電圧化）、EXPO/XMP メモリ プロファイル、または冷却不足。CPU の設定を BIOS の既定値に戻してから再テストしてください。合格した場合は、調整を 1 つずつ再適用してください。",
   "stress_advice.a_core_that_miscalculates_under_light": "軽負荷で計算を誤るコアは、過度な Curve Optimizer（AMD）やコアごとの低電圧化の典型的な兆候です。そのコアが維持できる以上のクロックまでブーストしています。BIOS でその値のマイナスを小さくし（例: 3～5 段階）、コアごとのテストを再実行してください。手動調整を一切していない場合は BIOS を更新してください。それでもエラーが続く場合は、CPU が故障している可能性があります（保証対象）。",
@@ -1653,5 +1651,7 @@
   "stress.g_cpu_load": "CPU 負荷",
   "stress.g_gpu_load": "GPU 負荷",
   "stress.g_need_full": "全センサーが必要 (PawnIO)",
-  "stress.chart_waiting": "グラフはテスト中に描画されます。"
+  "stress.chart_waiting": "グラフはテスト中に描画されます。",
+  "ram_stress.tested_ram_coverage": "RAM {1} のうち {0} をテスト（カバー率 {2}）、エラーなし。",
+  "ram_stress.coverage_sub": "1 × = テスト対象の RAM 全体"
 }

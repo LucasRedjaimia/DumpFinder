@@ -373,8 +373,6 @@
   "ram_stress.not_enough_free_memory_to_test": "Pas assez de mémoire libre pour tester : ferme des applications puis relance.",
   "ram_stress.pass": "Passe {0} · {1}",
   "ram_stress.violet_verification_throughput_gb_s": "Violet : débit de vérification (Go/s)",
-  "ram_stress.tested_out_of_of_ram_2": "{0} testés sur {1} de RAM (couverture {2:N0} %), aucune erreur.",
-  "ram_stress.1_pass_100": "1 passe = 100 %",
   "ram_stress.write_verify": "écriture + vérification",
   "stress_advice.usual_causes_overly_aggressive_overclock": "Causes habituelles : overclock ou undervolt trop agressif (PBO, Curve Optimizer, undervolt Intel), profil mémoire EXPO/XMP ou refroidissement insuffisant. Remets les réglages CPU du BIOS par défaut et refais le test ; s'il passe, réapplique tes réglages un par un.",
   "stress_advice.a_core_that_miscalculates_under_light": "Un cœur qui calcule faux sous charge légère est le symptôme typique d'un Curve Optimizer (AMD) ou d'un undervolt par cœur trop agressif : ce cœur monte plus haut qu'il ne le supporte. Dans le BIOS, rends sa valeur moins négative (par exemple de 3 à 5 crans) puis relance le test cœur par cœur. Sans aucun réglage manuel, mets à jour le BIOS ; si l'erreur persiste, le processeur peut être défectueux (garantie).",
@@ -1653,5 +1651,7 @@
   "stress.g_cpu_load": "Charge CPU",
   "stress.g_gpu_load": "Charge GPU",
   "stress.g_need_full": "Nécessite tous les capteurs (PawnIO)",
-  "stress.chart_waiting": "Le graphique se remplit pendant un test."
+  "stress.chart_waiting": "Le graphique se remplit pendant un test.",
+  "ram_stress.tested_ram_coverage": "{0} testés sur {1} de RAM (couverture {2}), aucune erreur.",
+  "ram_stress.coverage_sub": "1 × = toute la RAM testée"
 }

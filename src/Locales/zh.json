@@ -373,8 +373,6 @@
   "ram_stress.not_enough_free_memory_to_test": "可用内存不足，无法测试：请关闭一些应用后重试。",
   "ram_stress.pass": "第 {0} 轮 · {1}",
   "ram_stress.violet_verification_throughput_gb_s": "紫色：校验吞吐量（GB/s）",
-  "ram_stress.tested_out_of_of_ram_2": "已测试 {1} 内存中的 {0}（覆盖率 {2:N0} %），无错误。",
-  "ram_stress.1_pass_100": "1 轮 = 100 %",
   "ram_stress.write_verify": "写入 + 校验",
   "stress_advice.usual_causes_overly_aggressive_overclock": "常见原因：超频或降压过于激进（PBO、Curve Optimizer、Intel 降压）、EXPO/XMP 内存配置或散热不足。请将 CPU 设置恢复为 BIOS 默认值后再次测试；如果通过，再逐项重新应用你的调校。",
   "stress_advice.a_core_that_miscalculates_under_light": "某个核心在轻负载下计算出错，是 Curve Optimizer（AMD）或单核降压设置过于激进的典型迹象：该核心的加速频率超出了它能稳定维持的范围。请在 BIOS 中让它的值不那么负（例如调回 3 到 5 档），然后再次运行逐核心测试。如果完全没有手动调校，请更新 BIOS；如果错误仍然存在，CPU 可能有故障（申请保修）。",
@@ -1653,5 +1651,7 @@
   "stress.g_cpu_load": "CPU 负载",
   "stress.g_gpu_load": "GPU 负载",
   "stress.g_need_full": "需要全部传感器 (PawnIO)",
-  "stress.chart_waiting": "测试运行时图表会逐步填充。"
+  "stress.chart_waiting": "测试运行时图表会逐步填充。",
+  "ram_stress.tested_ram_coverage": "已测试 {1} 内存中的 {0}（覆盖率 {2}），无错误。",
+  "ram_stress.coverage_sub": "1 × = 全部被测内存"
 }

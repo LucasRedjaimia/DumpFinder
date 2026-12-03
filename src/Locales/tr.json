@@ -373,8 +373,6 @@
   "ram_stress.not_enough_free_memory_to_test": "Test için yeterli boş bellek yok: bazı uygulamaları kapatıp yeniden deneyin.",
   "ram_stress.pass": "Geçiş {0} · {1}",
   "ram_stress.violet_verification_throughput_gb_s": "Mor: doğrulama aktarım hızı (GB/s)",
-  "ram_stress.tested_out_of_of_ram_2": "{1} RAM'in {0} kadarı test edildi (%{2:N0} kapsam), hata yok.",
-  "ram_stress.1_pass_100": "1 geçiş = %100",
   "ram_stress.write_verify": "yazma + doğrulama",
   "stress_advice.usual_causes_overly_aggressive_overclock": "Olağan nedenler: aşırı agresif hız aşırtma veya undervolt (PBO, Curve Optimizer, Intel undervolt), EXPO/XMP bellek profili veya yetersiz soğutma. CPU ayarlarını BIOS varsayılanlarına sıfırlayıp yeniden test edin; geçerse ayarlarınızı tek tek yeniden uygulayın.",
   "stress_advice.a_core_that_miscalculates_under_light": "Hafif yük altında yanlış hesaplayan bir çekirdek, aşırı agresif bir Curve Optimizer (AMD) veya çekirdek başına undervolt ayarının klasik belirtisidir: o çekirdek sürdürebileceğinden daha yüksek hıza çıkar. BIOS'ta değerini daha az negatif yapın (ör. 3 ila 5 kademe) ve çekirdek çekirdek testi yeniden çalıştırın. Hiç elle ayar yapılmamışsa BIOS'u güncelleyin; hata sürerse CPU arızalı olabilir (garanti).",
@@ -1653,5 +1651,7 @@
   "stress.g_cpu_load": "CPU yükü",
   "stress.g_gpu_load": "GPU yükü",
   "stress.g_need_full": "Tüm sensörler gerekir (PawnIO)",
-  "stress.chart_waiting": "Grafik test sırasında dolar."
+  "stress.chart_waiting": "Grafik test sırasında dolar.",
+  "ram_stress.tested_ram_coverage": "{1} RAM'in {0} kadarı test edildi (kapsam {2}), hata yok.",
+  "ram_stress.coverage_sub": "1 × = test edilen tüm RAM"
 }

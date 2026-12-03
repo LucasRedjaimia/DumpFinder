@@ -373,8 +373,6 @@
   "ram_stress.not_enough_free_memory_to_test": "Niet genoeg vrij geheugen om te testen: sluit enkele apps en probeer het opnieuw.",
   "ram_stress.pass": "Ronde {0} · {1}",
   "ram_stress.violet_verification_throughput_gb_s": "Paars: controledoorvoer (GB/s)",
-  "ram_stress.tested_out_of_of_ram_2": "{0} getest van {1} RAM ({2:N0} % dekking), geen fouten.",
-  "ram_stress.1_pass_100": "1 ronde = 100 %",
   "ram_stress.write_verify": "schrijven + controleren",
   "stress_advice.usual_causes_overly_aggressive_overclock": "Gebruikelijke oorzaken: te agressieve overklok of undervolt (PBO, Curve Optimizer, Intel-undervolt), EXPO/XMP-geheugenprofiel of onvoldoende koeling. Zet de CPU-instellingen terug naar de BIOS-standaardwaarden en test opnieuw; slaagt de test, pas je aanpassingen dan één voor één opnieuw toe.",
   "stress_advice.a_core_that_miscalculates_under_light": "Een kern die bij lichte belasting verkeerd rekent, is het klassieke teken van een te agressieve Curve Optimizer (AMD) of undervolt per kern: die kern boost hoger dan hij kan volhouden. Maak de waarde in het BIOS minder negatief (bijv. 3 tot 5 stappen) en voer de test kern voor kern opnieuw uit. Heb je niets handmatig afgesteld, werk dan het BIOS bij; blijft de fout, dan is de CPU mogelijk defect (garantie).",
@@ -1653,5 +1651,7 @@
   "stress.g_cpu_load": "CPU-belasting",
   "stress.g_gpu_load": "GPU-belasting",
   "stress.g_need_full": "Vereist alle sensoren (PawnIO)",
-  "stress.chart_waiting": "De grafiek vult zich tijdens een test."
+  "stress.chart_waiting": "De grafiek vult zich tijdens een test.",
+  "ram_stress.tested_ram_coverage": "{0} getest van {1} RAM (dekking {2}), geen fouten.",
+  "ram_stress.coverage_sub": "1 × = al het geteste RAM"
 }
